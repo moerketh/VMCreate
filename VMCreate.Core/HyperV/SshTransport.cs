@@ -80,8 +80,12 @@ namespace VMCreate
                 // hard-fail on any later key change for the same host entry.
                 args.Add("-o");
                 args.Add("StrictHostKeyChecking=accept-new");
+                // Quoted: ssh reads UserKnownHostsFile as a whitespace-separated
+                // LIST of files, so an unquoted path with a space (a VM name
+                // such as "Omarchy 4.5.0_…", or a profile path) pins to a
+                // truncated file name shared across VMs.
                 args.Add("-o");
-                args.Add($"UserKnownHostsFile={knownHostsFile}");
+                args.Add($"UserKnownHostsFile=\"{knownHostsFile}\"");
             }
             else
             {

@@ -32,9 +32,20 @@ namespace VMCreate.Tests.HyperV
             var args = SshTransport.BuildArgumentList(KeyPath, VmIp, User, knownHosts, "echo hi");
 
             AssertContainsPair(args, "-o", "StrictHostKeyChecking=accept-new");
-            AssertContainsPair(args, "-o", $"UserKnownHostsFile={knownHosts}");
+            AssertContainsPair(args, "-o", $"UserKnownHostsFile=\"{knownHosts}\"");
             Assert.IsFalse(args.Contains("StrictHostKeyChecking=no"), "TOFU mode must not disable host-key checking");
             Assert.IsFalse(args.Contains("UserKnownHostsFile=NUL"), "TOFU mode must not discard host keys");
+        }
+
+        [TestMethod]
+        public void BuildArgumentList_KnownHostsPathWithSpace_IsQuotedAsOneFile()
+        {
+            // ssh splits an unquoted UserKnownHostsFile at whitespace: the pin
+            // for "Omarchy 4.5.0_…" landed in a shared file named "Omarchy".
+            string knownHosts = @"C:\Temp\VMCreate\known_hosts\Omarchy 4.5.0_20261204234630.known_hosts";
+            var args = SshTransport.BuildArgumentList(KeyPath, VmIp, User, knownHosts, "echo hi");
+
+            AssertContainsPair(args, "-o", $"UserKnownHostsFile=\"{knownHosts}\"");
         }
 
         [TestMethod]

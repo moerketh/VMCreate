@@ -258,10 +258,12 @@ namespace VMCreate.HyperV.VmCreation
         /// Waits for the unattended Omarchy install to finish, runs the shared
         /// Linux post-boot pipeline (opening with the passwordless-sudo
         /// bootstrap that authorizes itself once via <c>sudo -S</c> over ssh
-        /// stdin), then detaches and deletes the seed ISO. The live ISO
-        /// environment has no SSH server — sshd only comes up on the installed
-        /// system (enabled because the seed carried authorized_keys), after
-        /// the installer downloaded all packages and rebooted. That can far
+        /// stdin), then detaches and deletes the seed ISO. Login only succeeds
+        /// on the installed system (sshd enabled, authorized_keys from the
+        /// seed), after the installer downloaded all packages and rebooted.
+        /// The live ISO environment may answer SSH too (Omarchy 4.5 does,
+        /// with its own host key): the shell drops that never-logged-in pin
+        /// when the installed system's key replaces it. That can far
         /// exceed a single WaitForReadyAsync window, so the wait is retried
         /// with fresh IP discovery each round.
         /// </summary>

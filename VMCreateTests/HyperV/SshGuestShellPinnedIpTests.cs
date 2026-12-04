@@ -94,6 +94,66 @@ namespace VMCreate.Tests.HyperV
         /// through <c>RunCommandAsync</c> — whose implementation routes
         /// straight into it.
         /// </summary>
+        [TestMethod]
+        public async Task WaitForReady_DropsHostKeyPinnedBeforeAnyLogin()
+        {
+            // Omarchy 4.5: the live installer answers SSH first, its host key
+            // gets pinned, and the installed system's new key then failed
+            // every probe ("REMOTE HOST IDENTIFICATION HAS CHANGED") until
+            // the deployment timed out.
+            var shell = new HostKeyChangeShell($"HostKeyTest {Guid.NewGuid():N}");
+            try
+            {
+                await shell.WaitForReadyAsync(CancellationToken.None);
+
+                Assert.AreEqual(2, shell.ExecAttempts);
+                Assert.AreEqual("", shell.PinContentAtSecondProbe,
+                    "the never-logged-in pin must be gone before the next probe");
+            }
+            finally
+            {
+                if (File.Exists(shell.KnownHostsPath))
+                    File.Delete(shell.KnownHostsPath);
+            }
+        }
+
+        [TestMethod]
+        [DataRow("SSH command failed (exit code 255) on VM 'x': @@@\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @", true)]
+        [DataRow("Host key verification failed.", true)]
+        [DataRow("ssh: connect to host 10.0.0.5 port 22: Connection refused", false)]
+        [DataRow("omarchy@10.0.0.5: Permission denied (publickey,password).", false)]
+        public void IsHostKeyMismatch_RecognisesSshMessages(string message, bool expected)
+            => Assert.AreEqual(expected, SshGuestShell.IsHostKeyMismatch(message));
+
+        private sealed class HostKeyChangeShell : SshGuestShell
+        {
+            public HostKeyChangeShell(string vmName)
+                : base(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+                       vmName, @"C:\k\id_ed25519", "omarchy", SshConnectionTarget.ForIp("192.168.10.51"))
+            {
+                KnownHostsPath = Path.Combine(Path.GetTempPath(), "VMCreate", "known_hosts", $"{vmName}.known_hosts");
+            }
+
+            public string KnownHostsPath { get; }
+            public int ExecAttempts { get; private set; }
+            public string? PinContentAtSecondProbe { get; private set; }
+
+            protected override Task<string> RunCommandInternalAsync(string linuxCommand, TimeSpan timeout, CancellationToken ct)
+            {
+                ExecAttempts++;
+                if (ExecAttempts == 1)
+                {
+                    // What ssh's accept-new did: pin the installer's key...
+                    File.WriteAllText(KnownHostsPath, "192.168.10.51 ssh-ed25519 AAAAinstallerkey\n");
+                    // ...and the installed system then presents another one.
+                    throw new Exception("SSH command failed (exit code 255) on VM 'x': @@@@@@@@\n" +
+                                        "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n");
+                }
+                PinContentAtSecondProbe = File.ReadAllText(KnownHostsPath);
+                return Task.FromResult("ssh-ready");
+            }
+        }
+
         private sealed class PinnedRetryProbeShell : SshGuestShell
         {
             private readonly Exception _transportError;

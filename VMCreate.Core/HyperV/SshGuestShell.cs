@@ -133,6 +133,69 @@ namespace VMCreate
         }
 
         /// <summary>
+        /// Called for a failed readiness probe. A host-key mismatch here means
+        /// the key was pinned by an earlier probe of this same wait that never
+        /// logged in, since a successful probe ends the wait. Omarchy's live
+        /// installer answers SSH with its own host key before the installed
+        /// system (with a new key) takes over the address; keeping that pin
+        /// failed every later probe until the deployment timed out. Trust on
+        /// first use means the first host we logged into, so the unverified
+        /// pin is dropped. Every wait already starts from a fresh pin
+        /// (<see cref="ResetHostKeyPinning"/>), so this is no weaker; after
+        /// the wait, a key change still hard-fails every exec.
+        /// </summary>
+        private void ForgetUnverifiedHostKey(Exception ex)
+        {
+            if (!IsHostKeyMismatch(ex.Message))
+                return;
+            _logger.LogWarning(
+                "SSH host key of VM {VMName} changed before any login succeeded (an installer environment answered first?). " +
+                "Dropping the unverified pin; the key of the first host that accepts the login is pinned instead.",
+                VmName);
+            ResetHostKeyPinning();
+        }
+
+        internal static bool IsHostKeyMismatch(string? message)
+            => message != null
+               && (message.Contains("REMOTE HOST IDENTIFICATION HAS CHANGED", StringComparison.OrdinalIgnoreCase)
+                   || message.Contains("Host key verification failed", StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
+        /// Logs why a readiness probe failed: each new reason once at
+        /// Information, repeats at Debug. Before this, every reason was Debug
+        /// only, and a wait that could never succeed (a stale host-key pin)
+        /// left nothing but "Discovered VM IP" lines in the log.
+        /// </summary>
+        private void LogNotReady(Exception ex, ref string? lastLogged)
+        {
+            string reason = IsHostKeyMismatch(ex.Message)
+                ? "the guest's SSH host key differs from the one pinned earlier in this wait"
+                : FirstLine(ex.Message);
+            if (reason != lastLogged)
+            {
+                _logger.LogInformation("SSH not ready yet on VM {VMName}: {Reason}", VmName, reason);
+                lastLogged = reason;
+            }
+            else
+            {
+                _logger.LogDebug("SSH not ready yet: {Message}", ex.Message);
+            }
+        }
+
+        private static string FirstLine(string message)
+        {
+            // ssh's mismatch banner opens with a row of '@'; keep the line
+            // that names the problem.
+            foreach (var line in message.Split('\n'))
+            {
+                var trimmed = line.Trim();
+                if (trimmed.Length > 0 && !trimmed.StartsWith("@@@", StringComparison.Ordinal))
+                    return trimmed.Length > 300 ? trimmed[..300] + "…" : trimmed;
+            }
+            return message.Trim();
+        }
+
+        /// <summary>
         /// VmName becomes part of the known_hosts file name; strip anything
         /// Windows forbids in file names plus path separators.
         /// </summary>
@@ -176,6 +239,7 @@ namespace VMCreate
 
             var deadline = DateTime.UtcNow + ReadyTimeout;
             Exception? lastError = null;
+            string? lastLoggedError = null;
 
             while (DateTime.UtcNow < deadline)
             {
@@ -205,14 +269,15 @@ namespace VMCreate
                 catch (Exception ex)
                 {
                     lastError = ex;
-                    _logger.LogDebug("SSH not ready yet: {Message}", ex.Message);
+                    LogNotReady(ex, ref lastLoggedError);
                     // A connect failure leaves the cached IP suspect: the guest
                     // may have moved to another address, so re-resolve from
                     // Hyper-V on the next attempt. The host-key pin is kept:
                     // accept-new still fails the connection when a DIFFERENT
-                    // host key answers the re-discovered address, which is the
-                    // documented TOFU guarantee; deleting the pin here would
-                    // freshly trust any endpoint that took over the IP.
+                    // host key answers the re-discovered address. The one
+                    // exception is a pin no login ever succeeded against
+                    // (ForgetUnverifiedHostKey).
+                    ForgetUnverifiedHostKey(ex);
                     _vmIpAddress = null;
                 }
 
@@ -240,6 +305,7 @@ namespace VMCreate
 
             var deadline = DateTime.UtcNow + ReadyTimeout;
             Exception? lastError = null;
+            string? lastLoggedError = null;
 
             while (DateTime.UtcNow < deadline)
             {
@@ -256,11 +322,13 @@ namespace VMCreate
                 catch (Exception ex)
                 {
                     lastError = ex;
-                    // Same non-pinning rationale as the IP-discovery wait:
-                    // the pin is armed once, and a failed connect just means
-                    // sshd is not up yet. The pinned address cannot change,
-                    // so there is nothing to re-discover.
-                    _logger.LogDebug("SSH not ready at pinned address: {Message}", ex.Message);
+                    // Same pinning rationale as the IP-discovery wait: the pin
+                    // is armed once, and a failed connect just means sshd is
+                    // not up yet, unless no login ever succeeded against the
+                    // pinned key. The pinned address cannot change, so there
+                    // is nothing to re-discover.
+                    LogNotReady(ex, ref lastLoggedError);
+                    ForgetUnverifiedHostKey(ex);
                 }
 
                 await Task.Delay(TimeSpan.FromSeconds(5), ct);
