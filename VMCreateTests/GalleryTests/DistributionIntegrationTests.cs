@@ -185,6 +185,14 @@ namespace VMCreate.Tests.GalleryTests
             => await VerifyAllUrisAsync(await new PwnCloudOS(_factory).LoadGalleryItems(), nameof(PwnCloudOS));
 
         [TestMethod, Timeout(60_000)]
+        public async Task Omarchy_AllUrisResolve()
+            => await VerifyAllUrisAsync(await new Omarchy(_factory).LoadGalleryItems(), nameof(Omarchy));
+
+        [TestMethod, Timeout(60_000)]
+        public async Task BlackArchOmarchy_AllUrisResolve()
+            => await VerifyAllUrisAsync(await new BlackArchOmarchy(_factory).LoadGalleryItems(), nameof(BlackArchOmarchy));
+
+        [TestMethod, Timeout(60_000)]
         public async Task LoadFedoraSecurityLab_AllUrisResolve()
             => await VerifyAllUrisAsync(await new FedoraSecurityLab().LoadGalleryItems(), nameof(FedoraSecurityLab));
 

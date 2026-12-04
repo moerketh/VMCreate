@@ -13,8 +13,8 @@ namespace VMCreate.Tests.GalleryTests
 {
     /// <summary>
     /// Tests for the <see cref="Omarchy"/> gallery loader. The GitHub
-    /// releases/latest response is mocked; ISO/checksum URLs are never fetched
-    /// by the loader itself (only constructed), so these tests need no network.
+    /// releases/latest response and the HEAD probes of the ISO mirror are
+    /// mocked, so these tests need no network.
     /// </summary>
     [TestClass]
     public sealed class OmarchyLoaderTests
@@ -67,8 +67,8 @@ namespace VMCreate.Tests.GalleryTests
             Assert.IsFalse(item.IsWindows);
 
             // ISO + GNU-format sha256 sidecar, both derived from the release tag.
-            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.0.4.iso", item.DiskUri);
-            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.0.4.iso.sha256", item.ChecksumUri);
+            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.0.4-x86.iso", item.DiskUri);
+            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.0.4-x86.iso.sha256", item.ChecksumUri);
             Assert.AreEqual("sha256", item.ChecksumAlgorithm);
             Assert.AreEqual("ISO", item.FileType);
             Assert.IsFalse(item.NeedsExtraction);
@@ -92,7 +92,79 @@ namespace VMCreate.Tests.GalleryTests
 
             var items = await new Omarchy(factory).LoadGalleryItems();
 
-            Assert.AreEqual("https://iso.omarchy.org/omarchy-5.1.0.iso", items[0].DiskUri);
+            Assert.AreEqual("https://iso.omarchy.org/omarchy-5.1.0-x86.iso", items[0].DiskUri);
+        }
+
+        private const string Release450 = """{"tag_name":"v4.5.0","assets":[]}""";
+
+        /// <summary>GitHub answers with the release; HEAD probes get <paramref name="head"/>.</summary>
+        private static IHttpClientFactory MirrorFactory(Func<string, HttpResponseMessage> head, List<string>? probed = null)
+            => FactoryFor(req =>
+            {
+                if (req.Method != HttpMethod.Head)
+                    return Json(Release450);
+                string uri = req.RequestUri!.ToString();
+                probed?.Add(uri);
+                return head(uri);
+            });
+
+        [TestMethod]
+        public async Task LoadGalleryItems_PrefersCurrentX86Name_WhenMirrorHasIt()
+        {
+            // Upstream renamed the ISO in 4.5.0; the old name 404s for every release.
+            var probed = new List<string>();
+            var factory = MirrorFactory(_ => new HttpResponseMessage(HttpStatusCode.OK), probed);
+
+            var item = (await new Omarchy(factory).LoadGalleryItems())[0];
+
+            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.5.0-x86.iso", item.DiskUri);
+            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.5.0-x86.iso.sha256", item.ChecksumUri);
+            CollectionAssert.AreEqual(new[] { "https://iso.omarchy.org/omarchy-4.5.0-x86.iso" }, probed,
+                "the first confirmed candidate ends the probing");
+        }
+
+        [TestMethod]
+        public async Task LoadGalleryItems_FallsBackToLegacyName_WhenOnlyItExists()
+        {
+            var factory = MirrorFactory(uri => new HttpResponseMessage(
+                uri.EndsWith("-x86.iso", StringComparison.Ordinal) ? HttpStatusCode.NotFound : HttpStatusCode.OK));
+
+            var item = (await new Omarchy(factory).LoadGalleryItems())[0];
+
+            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.5.0.iso", item.DiskUri);
+            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.5.0.iso.sha256", item.ChecksumUri);
+        }
+
+        [TestMethod]
+        public async Task LoadGalleryItems_UsesCurrentName_WhenNoCandidateConfirmed()
+        {
+            var factory = MirrorFactory(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
+
+            var item = (await new Omarchy(factory).LoadGalleryItems())[0];
+
+            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.5.0-x86.iso", item.DiskUri);
+        }
+
+        [TestMethod]
+        public async Task LoadGalleryItems_StillListsItem_WhenMirrorUnreachable()
+        {
+            var factory = MirrorFactory(_ => throw new HttpRequestException("mirror down"));
+
+            var items = await new Omarchy(factory).LoadGalleryItems();
+
+            Assert.AreEqual(1, items.Count);
+            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.5.0-x86.iso", items[0].DiskUri);
+        }
+
+        [TestMethod]
+        public async Task BlackArchOmarchy_UsesTheSameResolvedIso()
+        {
+            var factory = MirrorFactory(uri => new HttpResponseMessage(
+                uri.EndsWith("-x86.iso", StringComparison.Ordinal) ? HttpStatusCode.NotFound : HttpStatusCode.OK));
+
+            var item = (await new BlackArchOmarchy(factory).LoadGalleryItems())[0];
+
+            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.5.0.iso", item.DiskUri);
         }
 
         [TestMethod]

@@ -25,8 +25,6 @@ namespace VMCreate.Gallery
     /// </summary>
     public class BlackArchOmarchy : IGalleryLoader
     {
-        private const string LatestReleaseUrl = "https://api.github.com/repos/omacom/omarchy/releases/latest";
-        private const string IsoBaseUrl = "https://iso.omarchy.org/";
         private const string SymbolUrl = "https://raw.githubusercontent.com/omacom/omarchy/28ceaae70ebac3a0edcc21f2faa77a90dc6d404c/logo.svg";
         private const string Publisher = "BlackArch on Omarchy (unofficial)";
 
@@ -42,15 +40,8 @@ namespace VMCreate.Gallery
             var client = _clientFactory.CreateClient();
             client.DefaultRequestHeaders.Add("User-Agent", ProductInfo.UserAgent);
 
-            var response = await client.GetAsync(LatestReleaseUrl, cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
-            string version = doc.RootElement.GetProperty("tag_name").GetString()
-                ?? throw new Exception("Omarchy latest release has no tag_name.");
-
-            // Tag is "v4.0.4"; the ISO is "omarchy-4.0.4.iso" (no leading v).
-            string bareVersion = version.TrimStart('v', 'V');
+            var release = await OmarchyRelease.ResolveLatestAsync(client, cancellationToken);
+            string bareVersion = release.Version;
 
             return new List<GalleryItem>
             {
@@ -60,8 +51,8 @@ namespace VMCreate.Gallery
                     Publisher = Publisher,
                     Description = "BlackArch Linux on Omarchy — the Arch + Hyprland AI-native desktop with the BlackArch repositories and a curated AI-era security toolset (agentic scanner, LLM red-teaming, web proxy) added post-boot. Keeps Omarchy's Hyprland and built-in agent harnesses; unattended via the native cidata seed.",
                     SymbolUri = SymbolUrl,
-                    DiskUri = IsoBaseUrl + $"omarchy-{bareVersion}.iso",
-                    ChecksumUri = IsoBaseUrl + $"omarchy-{bareVersion}.iso.sha256",
+                    DiskUri = release.IsoUri,
+                    ChecksumUri = release.ChecksumUri,
                     ChecksumAlgorithm = "sha256",
                     SecureBoot = "false",
                     Version = bareVersion,

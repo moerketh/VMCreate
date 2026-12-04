@@ -19,8 +19,6 @@ namespace VMCreate.Gallery
     /// </summary>
     public class Omarchy : IGalleryLoader
     {
-        private const string LatestReleaseUrl = "https://api.github.com/repos/omacom/omarchy/releases/latest";
-        private const string IsoBaseUrl = "https://iso.omarchy.org/";
         // Pinned to the quattro branch tip at development time; a floating branch
         // ref would 404 the gallery icon if the upstream branch is ever deleted.
         private const string SymbolUrl = "https://raw.githubusercontent.com/omacom/omarchy/28ceaae70ebac3a0edcc21f2faa77a90dc6d404c/logo.svg";
@@ -38,15 +36,8 @@ namespace VMCreate.Gallery
             var client = _clientFactory.CreateClient();
             client.DefaultRequestHeaders.Add("User-Agent", ProductInfo.UserAgent);
 
-            var response = await client.GetAsync(LatestReleaseUrl, cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
-            string version = doc.RootElement.GetProperty("tag_name").GetString()
-                ?? throw new Exception("Omarchy latest release has no tag_name.");
-
-            // Tag is "v4.0.4"; the ISO is "omarchy-4.0.4.iso" (no leading v).
-            string bareVersion = version.TrimStart('v', 'V');
+            var release = await OmarchyRelease.ResolveLatestAsync(client, cancellationToken);
+            string bareVersion = release.Version;
 
             return new List<GalleryItem>
             {
@@ -56,12 +47,10 @@ namespace VMCreate.Gallery
                     Publisher = Publisher,
                     Description = "Omarchy — Arch Linux with the Hyprland Wayland desktop, installed fully unattended via the native cidata seed ISO. The installer creates the user below with sudo and enables SSH.",
                     SymbolUri = SymbolUrl,
-                    // Omarchy release ISOs live on the iso.omarchy.org mirror (not as
-                    // GitHub release assets) and always follow omarchy-{version}.iso;
-                    // a bad tag therefore only surfaces as a download 404 when the VM
-                    // deployment starts fetching the ISO.
-                    DiskUri = IsoBaseUrl + $"omarchy-{bareVersion}.iso",
-                    ChecksumUri = IsoBaseUrl + $"omarchy-{bareVersion}.iso.sha256",
+                    // The ISO lives on the iso.omarchy.org mirror, not as a GitHub
+                    // release asset; OmarchyRelease resolves its current file name.
+                    DiskUri = release.IsoUri,
+                    ChecksumUri = release.ChecksumUri,
                     ChecksumAlgorithm = "sha256",
                     SecureBoot = "false",
                     Version = bareVersion,

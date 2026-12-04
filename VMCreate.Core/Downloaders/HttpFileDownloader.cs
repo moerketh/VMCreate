@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -97,6 +98,14 @@ namespace VMCreate
                     }
                     throw;
                 }
+                catch (HttpRequestException ex) when (IsPermanentFailure(ex.StatusCode))
+                {
+                    // A missing or forbidden file does not appear on a retry.
+                    _logger.LogError(ex, "Download failed for URI: {Uri} with HTTP {StatusCode}; not retrying", uri, (int)ex.StatusCode!.Value);
+                    throw new Exception(
+                        $"Download failed: {uri} returned HTTP {(int)ex.StatusCode!.Value} ({ex.StatusCode}). " +
+                        "The file is not available on the server; the image may have been renamed or removed upstream.", ex);
+                }
                 catch (HttpRequestException ex)
                 {
                     _logger.LogError(ex, "Download attempt {Attempt} failed for URI: {Uri}", attempt, uri);
@@ -114,5 +123,16 @@ namespace VMCreate
             }
             return filePath;
         }
+
+        /// <summary>
+        /// A 4xx answer is final, except 408 (timeout) and 429 (rate limit),
+        /// which are worth another attempt. No status (a network fault) and
+        /// 5xx keep the retry loop.
+        /// </summary>
+        internal static bool IsPermanentFailure(HttpStatusCode? status)
+            => status is { } code
+               && (int)code >= 400 && (int)code < 500
+               && code != HttpStatusCode.RequestTimeout
+               && code != HttpStatusCode.TooManyRequests;
     }
 }

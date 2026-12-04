@@ -63,8 +63,8 @@ namespace VMCreate.Tests.GalleryTests
             Assert.IsFalse(item.IsWindows);
 
             // ISO + GNU sha256 sidecar derived from the release tag (Omarchy mirror).
-            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.0.4.iso", item.DiskUri);
-            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.0.4.iso.sha256", item.ChecksumUri);
+            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.0.4-x86.iso", item.DiskUri);
+            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.0.4-x86.iso.sha256", item.ChecksumUri);
             Assert.AreEqual("sha256", item.ChecksumAlgorithm);
             Assert.AreEqual("ISO", item.FileType);
             Assert.IsFalse(item.NeedsExtraction);
@@ -88,7 +88,7 @@ namespace VMCreate.Tests.GalleryTests
 
             var items = await new BlackArchOmarchy(factory).LoadGalleryItems();
 
-            Assert.AreEqual("https://iso.omarchy.org/omarchy-5.1.0.iso", items[0].DiskUri);
+            Assert.AreEqual("https://iso.omarchy.org/omarchy-5.1.0-x86.iso", items[0].DiskUri);
             Assert.AreEqual("5.1.0", items[0].Version);
         }
 

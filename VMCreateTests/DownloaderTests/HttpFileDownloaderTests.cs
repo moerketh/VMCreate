@@ -137,6 +137,57 @@ namespace VMCreate.Tests
         }
 
         [TestMethod]
+        public async Task DownloadFileAsync_NotFound_FailsWithoutRetry()
+        {
+            // A renamed upstream file (e.g. the Omarchy ISO) 404s on every
+            // attempt; retrying only delays a clear error.
+            var uri = "http://example.com/missing.iso";
+            _mockStreamProvider.Setup(p => p.GetResponseAsync(uri, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new HttpRequestException("Not Found", null, HttpStatusCode.NotFound));
+
+            var ex = await Assert.ThrowsAsync<Exception>(
+                () => _downloader.DownloadFileAsync(uri, CancellationToken.None, null, false));
+
+            _mockStreamProvider.Verify(p => p.GetResponseAsync(uri, It.IsAny<CancellationToken>()), Times.Once);
+            StringAssert.Contains(ex.Message, uri);
+            StringAssert.Contains(ex.Message, "404");
+        }
+
+        [TestMethod]
+        public async Task DownloadFileAsync_TooManyRequests_IsRetried()
+        {
+            var uri = "http://example.com/file.zip";
+            var ok = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(new byte[0]) { Headers = { ContentLength = 0 } },
+                RequestMessage = new HttpRequestMessage { RequestUri = new Uri(uri) }
+            };
+            _mockStreamProvider.SetupSequence(p => p.GetResponseAsync(uri, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new HttpRequestException("rate limited", null, HttpStatusCode.TooManyRequests))
+                .ReturnsAsync(ok);
+            _mockFileStreamProvider.Setup(p => p.GetWriteStreamAsync(It.IsAny<string>(), false))
+                .ReturnsAsync((new MemoryStream(), false));
+
+            await _downloader.DownloadFileAsync(uri, CancellationToken.None, null, false);
+
+            _mockStreamProvider.Verify(p => p.GetResponseAsync(uri, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        }
+
+        [TestMethod]
+        [DataRow(null, false)]
+        [DataRow(HttpStatusCode.NotFound, true)]
+        [DataRow(HttpStatusCode.Forbidden, true)]
+        [DataRow(HttpStatusCode.Gone, true)]
+        [DataRow(HttpStatusCode.RequestTimeout, false)]
+        [DataRow(HttpStatusCode.TooManyRequests, false)]
+        [DataRow(HttpStatusCode.InternalServerError, false)]
+        [DataRow(HttpStatusCode.ServiceUnavailable, false)]
+        public void IsPermanentFailure_OnlyFinal4xx(HttpStatusCode? status, bool expected)
+        {
+            Assert.AreEqual(expected, HttpFileDownloader.IsPermanentFailure(status));
+        }
+
+        [TestMethod]
         public async Task DownloadFileAsync_CancellationRequested_ThrowsAndCleansUp()
         {
             // Arrange
