@@ -230,6 +230,15 @@ namespace VMCreate
         /// </summary>
         public bool IsWindows { get; set; }
 
+        /// <summary>
+        /// Type name of the gallery loader that produced this item, stamped by
+        /// the aggregate loader and kept in the gallery cache. A refresh uses
+        /// it to tell a cached item whose loader failed (keep it) from one its
+        /// loader no longer returns (drop it). Null in caches written before
+        /// it existed.
+        /// </summary>
+        public string? SourceLoader { get; set; }
+
         /// <summary>Returns true when Category is "Security" (case-insensitive).</summary>
         public bool IsSecurity =>
             string.Equals(Category, "Security", StringComparison.OrdinalIgnoreCase);

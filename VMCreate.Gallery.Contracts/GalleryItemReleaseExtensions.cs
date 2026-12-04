@@ -101,6 +101,7 @@ namespace VMCreate
                 // survive resolution or the media-handler selection falls
                 // back to extension inference and picks the wrong handler.
                 FileTypeOverride = item.FileTypeOverride,
+                SourceLoader = item.SourceLoader,
                 ReleaseVariants = null,
             };
         }

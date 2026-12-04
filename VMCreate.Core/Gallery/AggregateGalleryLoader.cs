@@ -127,6 +127,8 @@ namespace VMCreate.Gallery
                     _logger.LogWarning("Loader {LoaderType} returned no items.", loader.GetType().Name);
                     RegisterFailure(loader);
                 }
+                foreach (var item in items)
+                    item.SourceLoader ??= loader.GetType().Name;
                 return items;
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

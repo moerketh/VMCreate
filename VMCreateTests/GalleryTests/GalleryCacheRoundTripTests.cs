@@ -101,6 +101,27 @@ namespace VMCreate.Tests.Gallery
         }
 
         [TestMethod]
+        public void SaveThenLoad_PreservesSourceLoader()
+        {
+            // The refresh relies on it to drop stale cached items safely.
+            var (cache, path) = NewCache();
+            try
+            {
+                cache.SaveCache(new List<GalleryItem>
+                {
+                    new() { Name = "Omarchy 4.5.0", DiskUri = "https://example.com/o.iso", SourceLoader = "Omarchy" },
+                });
+
+                Assert.IsTrue(cache.TryLoadCache(out var loaded));
+                Assert.AreEqual("Omarchy", loaded!.Single().SourceLoader);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [TestMethod]
         public void LegacyCacheWithoutVariants_LoadsWithNullVariants()
         {
             var (cache, path) = NewCache();

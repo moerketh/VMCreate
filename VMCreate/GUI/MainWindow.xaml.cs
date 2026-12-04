@@ -244,6 +244,8 @@ namespace VMCreate
                     _logger.LogDebug("Populated {Count} items from cache.", _galleryItems.Count);
 
                 // ── 2. Background refresh via streaming ──────────────────────
+                // Keys the refresh delivered, touched only on the dispatcher.
+                var confirmedKeys = new HashSet<(string Name, string DiskUri)>();
                 var summary = await _galleryService.LoadFromSourcesStreamingAsync(_seenItems, batch =>
                 {
                     Application.Current.Dispatcher.BeginInvoke(() =>
@@ -251,6 +253,7 @@ namespace VMCreate
                         foreach (var item in batch)
                         {
                             if (item.Name == null || item.DiskUri == null) continue;
+                            confirmedKeys.Add((item.Name, item.DiskUri));
                             if (_seenItems.Add((item.Name, item.DiskUri)))
                             {
                                 _galleryItems.Add(item);
@@ -273,7 +276,24 @@ namespace VMCreate
                     });
                 }, _galleryCts.Token);
 
-                // ── 3. Persist fresh results to disk cache ───────────────────
+                // ── 3. Drop cached items the refresh no longer supplies ──────
+                // Queued behind the batch callbacks above, so every batch has
+                // been applied. A changed DiskUri or versioned name would
+                // otherwise leave the old card next to the new one for good.
+                await Application.Current.Dispatcher.InvokeAsync(() =>
+                {
+                    var stale = GalleryRefreshReconciler.FindStale(_galleryItems, confirmedKeys, summary.FailedLoaders);
+                    foreach (var item in stale)
+                    {
+                        _galleryItems.Remove(item);
+                        _seenItems.Remove((item.Name, item.DiskUri));
+                    }
+                    if (stale.Count > 0)
+                        _logger.LogInformation("Removed {Count} stale cached gallery item(s): {Items}",
+                            stale.Count, string.Join(", ", stale.Select(i => $"{i.Name} <{i.DiskUri}>")));
+                });
+
+                // ── 4. Persist fresh results to disk cache ───────────────────
                 _galleryService.SaveCache(_galleryItems.ToList());
 
                 _logger.LogDebug("Successfully loaded gallery items");
