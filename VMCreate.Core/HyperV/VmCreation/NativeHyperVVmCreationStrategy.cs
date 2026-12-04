@@ -14,6 +14,9 @@ namespace VMCreate.HyperV.VmCreation
     /// </summary>
     public class NativeHyperVVmCreationStrategy : IVmCreationStrategy
     {
+        /// <summary>Enhanced Session transport for Windows guests; see CreateVMAsync.</summary>
+        internal const string WindowsEnhancedSessionTransport = "VMBus";
+
         private readonly IVmLifecycleManager _lifecycleManager;
         private readonly IVmDiskManager _diskManager;
         private readonly IVmBootManager _bootManager;
@@ -122,8 +125,17 @@ namespace VMCreate.HyperV.VmCreation
 
             // Before the first start: Hyper-V only polls for the Enhanced
             // Session listener on a worker started with the HvSocket transport.
+            // Windows guests are the exception: they serve Enhanced Session
+            // over VMBus and never answer on HvSocket (EnhancedSessionModeState
+            // stays 6), which is why Microsoft's gallery leaves the transport
+            // unset for its Windows images and sets HvSocket only for Ubuntu.
             if (vmCustomizations.EnableIntegrationServices)
-                await _configManager.SetEnhancedSession(plan, cancellationToken);
+            {
+                var transportPlan = item.IsWindows
+                    ? plan with { EnhancedSessionTransportType = WindowsEnhancedSessionTransport }
+                    : plan;
+                await _configManager.SetEnhancedSession(transportPlan, cancellationToken);
+            }
 
             progress.Report(CreateVMProgressInfo.ForPhase(VmDeploymentPhase.StartVM));
             await _lifecycleManager.StartVM(plan, cancellationToken);

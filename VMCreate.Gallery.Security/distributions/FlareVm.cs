@@ -15,7 +15,7 @@ namespace VMCreate.Gallery
     ///   2. Disabling Windows Updates
     ///   3. Installing the FLARE VM toolkit (via install.ps1)
     ///
-    /// The VM is configured for malware analysis with RDP access over Enhanced Session (HvSocket).
+    /// The VM is configured for malware analysis with RDP access over Enhanced Session (VMBus transport).
     /// </summary>
     public class FlareVm : IGalleryLoader
     {
@@ -53,7 +53,8 @@ namespace VMCreate.Gallery
                 ChecksumAlgorithm = "SHA256",
                 SecureBoot = "true",
                 SecureBootTemplate = "MicrosoftWindows",
-                EnhancedSessionTransportType = "HvSocket",
+                // Windows serves Enhanced Session over VMBus, not HvSocket.
+                EnhancedSessionTransportType = "VMBus",
                 Version = "11-Enterprise-Eval-2407",
                 LastUpdated = DateTime.UtcNow.ToString("o"),
                 InitialUsername = DefaultUsername,

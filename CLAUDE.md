@@ -63,7 +63,7 @@ The ISO stage boots a separate cloning ISO built from the `vmcreate-iso` repo, w
 
 ### Enhanced Session
 
-Set `EnhancedSessionTransportType=HvSocket` **before a VM's first start**. On VMBus, vmms never polls vsock:3389 and Enhanced Session stays unavailable; tests named `*_SetsEnhancedSessionTransportBeforeFirstStart` guard this. A guest reset while the state is "no listener" also stops polling until Save + Start. Check the real state through WMI (`root\virtualization\v2`, `Msvm_ComputerSystem.EnhancedSessionModeState`: 2 = available, 6 = no listener seen, 3 = off or transient), because `Get-VM`'s property can be blank.
+Set `EnhancedSessionTransportType=HvSocket` **before a VM's first start**. On VMBus, vmms never polls vsock:3389 and Enhanced Session stays unavailable; tests named `*_SetsEnhancedSessionTransportBeforeFirstStart` guard this. Windows guests are the exception: they serve Enhanced Session over `VMBus` and stay at state 6 on HvSocket (the same split Microsoft's Quick Create gallery uses), so the native strategy forces VMBus for them. A guest reset while the state is "no listener" also stops polling until Save + Start. Check the real state through WMI (`root\virtualization\v2`, `Msvm_ComputerSystem.EnhancedSessionModeState`: 2 = available, 6 = no listener seen, 3 = off or transient), because `Get-VM`'s property can be blank.
 
 ## Manager metadata
 

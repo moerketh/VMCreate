@@ -149,6 +149,41 @@ namespace VMCreate.Tests.HyperV.VmCreation
         }
 
         [TestMethod]
+        public async Task CreateVMAsync_UsesVmBusTransport_Windows()
+        {
+            // Windows guests serve Enhanced Session over VMBus only: on an
+            // HvSocket worker EnhancedSessionModeState stays 6 (no listener),
+            // even when the gallery item asks for HvSocket.
+            _item.IsWindows = true;
+            _plan = _plan with { EnhancedSessionTransportType = "HvSocket" };
+            _unattendInjector.Setup(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(true);
+            var calls = new List<string>();
+            _configManager.Setup(c => c.SetEnhancedSession(It.IsAny<VmDeploymentPlan>(), It.IsAny<CancellationToken>()))
+                .Callback<VmDeploymentPlan, CancellationToken>((p, _) => calls.Add("SetEnhancedSession:" + p.EnhancedSessionTransportType))
+                .Returns(Task.CompletedTask);
+            _lifecycleManager.Setup(l => l.StartVM(It.IsAny<VmDeploymentPlan>(), It.IsAny<CancellationToken>()))
+                .Callback(() => calls.Add("StartVM")).Returns(Task.CompletedTask);
+
+            await ExecuteAsync();
+
+            CollectionAssert.AreEqual(new[] { "SetEnhancedSession:VMBus", "StartVM" }, calls);
+        }
+
+        [TestMethod]
+        public async Task CreateVMAsync_KeepsItemTransport_Linux()
+        {
+            _item.IsWindows = false;
+            _plan = _plan with { EnhancedSessionTransportType = "HvSocket" };
+
+            await ExecuteAsync();
+
+            _configManager.Verify(c => c.SetEnhancedSession(
+                It.Is<VmDeploymentPlan>(p => p.EnhancedSessionTransportType == "HvSocket"),
+                It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [TestMethod]
         public async Task CreateVMAsync_Throws_WhenUnattendInjectionFails_Windows()
         {
             _item.IsWindows = true;
