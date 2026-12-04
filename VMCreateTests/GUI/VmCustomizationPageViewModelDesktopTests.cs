@@ -24,7 +24,9 @@ namespace VMCreate.Tests.GUI
             GalleryItem? item, out WizardData wizardData, RdpBackend storedBackend = RdpBackend.Auto)
         {
             wizardData = new WizardData { SelectedItem = item };
-            wizardData.Customizations.RdpBackend = storedBackend;
+            // As MainWindow does: the saved preference seeds the run.
+            wizardData.Preferences.RdpBackend = storedBackend;
+            wizardData.ApplyPreferences();
             return new VmCustomizationPageViewModel(
                 wizardData, NullLogger.Instance,
                 configurableSteps: Enumerable.Empty<IConfigurableCustomizationStep>(),
@@ -270,6 +272,87 @@ namespace VMCreate.Tests.GUI
 
             Assert.IsTrue(vm.XrdpOptionEnabled);
             Assert.AreEqual(RdpBackend.Xrdp, vm.SelectedRdpBackend);
+        }
+
+        // ── Omarchy starts on wayrdp ────────────────────────────────────
+
+        private static GalleryItem OmarchyItem() =>
+            new() { Name = "Omarchy 4.5.0", LinuxDistro = LinuxDistro.Arch, Tags = new List<string> { "omarchy" } };
+
+        [TestMethod]
+        [DataRow(RdpBackend.Xrdp)]
+        [DataRow(RdpBackend.Auto)]
+        public void Omarchy_PreselectsWayrdp_OverSavedXrdpOrAuto(RdpBackend saved)
+        {
+            // A saved xrdp default (a habit from X11 desktops) used to land
+            // Omarchy, which ships only a Wayland session, on xrdp.
+            var vm = Create(OmarchyItem(), out _, saved);
+
+            Assert.AreEqual(RdpBackend.Wayrdp, vm.SelectedRdpBackend);
+            Assert.IsTrue(vm.IsRdpBackendWayrdp);
+            Assert.IsFalse(vm.HasRdpBackendNotice);
+        }
+
+        [TestMethod]
+        [DataRow(RdpBackend.Lamco)]
+        [DataRow(RdpBackend.None)]
+        public void Omarchy_KeepsSavedLamcoOrNone(RdpBackend saved)
+        {
+            var vm = Create(OmarchyItem(), out _, saved);
+
+            Assert.AreEqual(saved, vm.SelectedRdpBackend);
+        }
+
+        [TestMethod]
+        public void OtherImages_KeepSavedXrdp()
+        {
+            var vm = Create(KaliItem(), out _, RdpBackend.Xrdp);
+
+            Assert.AreEqual(RdpBackend.Xrdp, vm.SelectedRdpBackend);
+        }
+
+        [TestMethod]
+        public void Omarchy_UserPickedXrdp_SurvivesReturningToThePage()
+        {
+            var vm = Create(OmarchyItem(), out var wizardData, RdpBackend.Auto);
+            vm.IsRdpBackendXrdp = true;
+            vm.FinishCommand.Execute(null);
+
+            var again = new VmCustomizationPageViewModel(
+                wizardData, NullLogger.Instance, Enumerable.Empty<IConfigurableCustomizationStep>(),
+                new[] { new KaliDesktopCatalog() });
+
+            Assert.AreEqual(RdpBackend.Xrdp, again.SelectedRdpBackend, "an explicit pick is not re-derived");
+        }
+
+        [TestMethod]
+        public void UntouchedOmarchyDefault_DoesNotCarryOverToNextImage()
+        {
+            // Finish on Omarchy without touching the radios, go back, pick Kali:
+            // Kali starts from the saved xrdp again, not Omarchy's wayrdp
+            // (which Kali's stock Xfce would reset to Auto with a notice).
+            var vm = Create(OmarchyItem(), out var wizardData, RdpBackend.Xrdp);
+            vm.FinishCommand.Execute(null);
+            Assert.AreEqual(RdpBackend.Wayrdp, wizardData.Customizations.RdpBackend, "the deployment gets wayrdp");
+
+            wizardData.SelectedItem = KaliItem();
+            var kali = new VmCustomizationPageViewModel(
+                wizardData, NullLogger.Instance, Enumerable.Empty<IConfigurableCustomizationStep>(),
+                new[] { new KaliDesktopCatalog() });
+
+            Assert.AreEqual(RdpBackend.Xrdp, kali.SelectedRdpBackend);
+            Assert.IsFalse(kali.HasRdpBackendNotice);
+        }
+
+        [TestMethod]
+        public void InitialBackend_OnlyChangesOmarchy()
+        {
+            var plainArch = new GalleryItem { LinuxDistro = LinuxDistro.Arch };
+
+            Assert.AreEqual(RdpBackend.Wayrdp, RdpDesktopCompatibility.InitialBackend(OmarchyItem(), RdpBackend.Xrdp));
+            Assert.AreEqual(RdpBackend.Xrdp, RdpDesktopCompatibility.InitialBackend(plainArch, RdpBackend.Xrdp));
+            Assert.AreEqual(RdpBackend.Auto, RdpDesktopCompatibility.InitialBackend(KaliItem(), RdpBackend.Auto));
+            Assert.AreEqual(RdpBackend.Auto, RdpDesktopCompatibility.InitialBackend(null, RdpBackend.Auto));
         }
 
         [TestMethod]

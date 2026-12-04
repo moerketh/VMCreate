@@ -22,6 +22,8 @@ set -o pipefail
 #     RDP_PLASMA=<kwin version, e.g. 6.7.4>
 # or, when it is GNOME, by
 #     RDP_GNOME=<gnome-shell version, e.g. 50.5>
+# or, when it is Hyprland, by
+#     RDP_HYPRLAND=<hyprland version, or "unknown">
 # AutoRdpBackendResolveStep parses ONLY these lines; everything else is
 # diagnostic output for the deployment log.
 
@@ -176,6 +178,26 @@ if [ "$verdict" = "wayland" ] && [ -z "${kwin_ver:-}" ] \
             fi
             ;;
     esac
+fi
+
+# -- 7. Is the Wayland default Hyprland? (wayrdp's wlroots backend) ----------
+# AutoRdpBackendResolveStep prefers wayrdp over Lamco on Omarchy images.
+# Hyprland counts when no Plasma or GNOME default was found above, a
+# Wayland session starts Hyprland (Omarchy pins its uwsm session in SDDM),
+# and the compositor is installed. The version is informational: the
+# package may be a -git variant that `pacman -Q hyprland` does not name.
+if [ "$verdict" = "wayland" ] && [ -z "${kwin_ver:-}" ] && [ -z "${gnome_ver:-}" ] \
+        && grep -qil hyprland /usr/share/wayland-sessions/*.desktop 2>/dev/null \
+        && { command -v Hyprland >/dev/null 2>&1 || command -v hyprctl >/dev/null 2>&1; }; then
+    hypr_ver=""
+    if command -v pacman >/dev/null 2>&1; then
+        hypr_ver=$(pacman -Q hyprland 2>/dev/null | awk '{print $2}')
+    elif command -v dpkg-query >/dev/null 2>&1; then
+        hypr_ver=$(dpkg-query -W -f='${Version}' hyprland 2>/dev/null)
+    fi
+    hypr_ver=$(printf '%s' "$hypr_ver" | sed -E 's/^[0-9]+://; s/[-+~].*$//')
+    echo "Default Wayland desktop is Hyprland (${hypr_ver:-version unknown})."
+    echo "RDP_HYPRLAND=${hypr_ver:-unknown}"
 fi
 
 echo "RDP_DETECT=$verdict"

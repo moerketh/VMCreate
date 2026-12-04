@@ -68,8 +68,8 @@ namespace VMCreate
         /// (Ubuntu, Debian, Parrot, Kali — via libfreerdp3 runtime libs) and
         /// Arch-family (incl. Omarchy — via the <c>freerdp</c> package); the
         /// wlroots backend additionally requires <c>hyprctl</c> on the PATH.
-        /// Served desktops: Hyprland (Omarchy) and KDE Plasma 6.3+ on Kali and
-        /// Parrot, where Auto selects it.
+        /// Served desktops: Hyprland (Omarchy), KDE Plasma 6.3+ on Kali and
+        /// Parrot, and GNOME 50+ on Kali; Auto selects it on all three.
         /// </summary>
         Wayrdp,
 
@@ -78,7 +78,8 @@ namespace VMCreate
         /// chosen statically. A detection step runs post-boot over SSH, inspects
         /// the guest's actual display-server state (Wayland session present,
         /// session-manager alternatives) and distro, and rewrites this value to
-        /// <see cref="Wayrdp"/> (KDE Plasma 6.3+ on Kali or Parrot),
+        /// <see cref="Wayrdp"/> (Hyprland on Omarchy, KDE Plasma 6.3+ on Kali
+        /// or Parrot, GNOME 50+ on Kali),
         /// <see cref="Lamco"/> (another Wayland-default desktop on a
         /// Debian-family distro) or <see cref="Xrdp"/> (everything else).
         /// <para>

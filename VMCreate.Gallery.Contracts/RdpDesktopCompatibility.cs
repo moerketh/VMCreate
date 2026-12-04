@@ -62,5 +62,19 @@ namespace VMCreate
             var desktop = catalog?.Resolve(customizations.DesktopEnvironmentId);
             return Validate(item, customizations.RdpBackend, desktop);
         }
+
+        /// <summary>
+        /// The backend a deployment of <paramref name="item"/> starts on when
+        /// the user has not picked one in this wizard run, given their saved
+        /// default. Omarchy images start on wayrdp, whose wlroots backend was
+        /// built for their Hyprland desktop, when the saved default is Auto or
+        /// xrdp: Omarchy ships only a Wayland session, and a saved xrdp default
+        /// is a habit from X11 desktops. A saved Lamco or None is kept.
+        /// </summary>
+        public static RdpBackend InitialBackend(GalleryItem? item, RdpBackend savedDefault)
+            => item.HasTag("omarchy") && item.SupportsWayrdp()
+               && savedDefault is RdpBackend.Auto or RdpBackend.Xrdp
+                ? RdpBackend.Wayrdp
+                : savedDefault;
     }
 }

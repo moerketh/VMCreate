@@ -312,6 +312,92 @@ namespace VMCreate.Tests.HyperV.Steps
             Assert.AreEqual(RdpBackend.Lamco, c.RdpBackend, "Wayland on an Arch-lineage guest (Omarchy) resolves to Lamco via the fork pacman package");
         }
 
+        // ── Hyprland on Omarchy → wayrdp (wlroots backend) ──────────────
+
+        private static GalleryItem OmarchyItem() => new()
+        {
+            LinuxDistro = LinuxDistro.Arch,
+            Tags = new System.Collections.Generic.List<string> { "omarchy" },
+        };
+
+        [TestMethod]
+        [DataRow("0.52.1")]
+        [DataRow("unknown")]
+        public async Task ExecuteAsync_HyprlandOnOmarchy_ResolvesWayrdp(string version)
+        {
+            SetupOsRelease("ID=omarchy\nID_LIKE=arch\n");
+            SetupScriptOutput($"Default Wayland desktop is Hyprland ({version}).\nRDP_HYPRLAND={version}\nRDP_DETECT=wayland");
+            var c = new VmCustomizations { RdpBackend = RdpBackend.Auto };
+
+            await _step.ExecuteAsync(_shell.Object, OmarchyItem(), c, _logger.Object, CancellationToken.None);
+
+            Assert.AreEqual(RdpBackend.Wayrdp, c.RdpBackend, "Hyprland on Omarchy → wayrdp's wlroots backend");
+        }
+
+        [TestMethod]
+        public async Task ExecuteAsync_BlackArchOnOmarchy_ResolvesWayrdp()
+        {
+            // Twin item: keeps Hyprland, carries both tags.
+            SetupOsRelease("ID=omarchy\nID_LIKE=arch\n");
+            SetupScriptOutput("RDP_HYPRLAND=0.52.1\nRDP_DETECT=wayland");
+            var item = OmarchyItem();
+            item.Tags.Add("blackarch");
+            var c = new VmCustomizations { RdpBackend = RdpBackend.Auto };
+
+            await _step.ExecuteAsync(_shell.Object, item, c, _logger.Object, CancellationToken.None);
+
+            Assert.AreEqual(RdpBackend.Wayrdp, c.RdpBackend);
+        }
+
+        [TestMethod]
+        public async Task ExecuteAsync_HyprlandWithoutOmarchyTag_StaysLamco()
+        {
+            // InstallWayrdpRdpStep serves Hyprland only on Omarchy images;
+            // picking wayrdp here would leave the VM without RDP.
+            SetupOsRelease("ID=arch\n");
+            SetupScriptOutput("RDP_HYPRLAND=0.52.1\nRDP_DETECT=wayland");
+            var c = new VmCustomizations { RdpBackend = RdpBackend.Auto };
+
+            await _step.ExecuteAsync(_shell.Object, new GalleryItem { LinuxDistro = LinuxDistro.Arch }, c, _logger.Object, CancellationToken.None);
+
+            Assert.AreEqual(RdpBackend.Lamco, c.RdpBackend);
+        }
+
+        [TestMethod]
+        public async Task ExecuteAsync_HyprlandButX11Default_StaysXrdp()
+        {
+            SetupOsRelease("ID=omarchy\nID_LIKE=arch\n");
+            SetupScriptOutput("RDP_HYPRLAND=0.52.1\nRDP_DETECT=x11");
+            var c = new VmCustomizations { RdpBackend = RdpBackend.Auto };
+
+            await _step.ExecuteAsync(_shell.Object, OmarchyItem(), c, _logger.Object, CancellationToken.None);
+
+            Assert.AreEqual(RdpBackend.Xrdp, c.RdpBackend);
+        }
+
+        [TestMethod]
+        public async Task ExecuteAsync_HyprlandOnOmarchy_DistroUnreadable_StaysXrdp()
+        {
+            // Only a detected distro counts, as for KDE and GNOME.
+            _shell.Setup(s => s.RunCommandAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                  .ThrowsAsync(new InvalidOperationException("ssh read failed"));
+            SetupScriptOutput("RDP_HYPRLAND=0.52.1\nRDP_DETECT=wayland");
+            var c = new VmCustomizations { RdpBackend = RdpBackend.Auto };
+
+            await _step.ExecuteAsync(_shell.Object, OmarchyItem(), c, _logger.Object, CancellationToken.None);
+
+            Assert.AreEqual(RdpBackend.Xrdp, c.RdpBackend);
+        }
+
+        [TestMethod]
+        public void ParseHyprlandLine_ReadsLastNonEmptyValue()
+        {
+            Assert.AreEqual("0.52.1", AutoRdpBackendResolveStep.ParseHyprlandLine("RDP_HYPRLAND=0.51.0\nRDP_HYPRLAND=0.52.1\r\nRDP_DETECT=wayland"));
+            Assert.AreEqual("unknown", AutoRdpBackendResolveStep.ParseHyprlandLine("RDP_HYPRLAND=unknown"));
+            Assert.IsNull(AutoRdpBackendResolveStep.ParseHyprlandLine("RDP_HYPRLAND="));
+            Assert.IsNull(AutoRdpBackendResolveStep.ParseHyprlandLine("RDP_GNOME=50.5\nRDP_DETECT=wayland"));
+        }
+
         [TestMethod]
         public async Task ExecuteAsync_X11_ResolvesXrdp()
         {

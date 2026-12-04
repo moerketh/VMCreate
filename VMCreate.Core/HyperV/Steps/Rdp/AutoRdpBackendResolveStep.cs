@@ -29,7 +29,9 @@ namespace VMCreate
     /// <c>RDP_PLASMA</c> line), which resolves to <see cref="RdpBackend.Wayrdp"/>:
     /// the project's own server, validated there. Applies to a switched
     /// desktop as well (Kali → KDE). Likewise <b>GNOME 50+ on Kali</b> (the
-    /// <c>RDP_GNOME</c> line) resolves to wayrdp's GNOME backend.</item>
+    /// <c>RDP_GNOME</c> line) resolves to wayrdp's GNOME backend, and
+    /// <b>Hyprland on an Omarchy image</b> (the <c>RDP_HYPRLAND</c> line) to
+    /// its wlroots backend.</item>
     /// <item><b>Nix-family distro</b> (NixOS / Athena Nix — detected at
     /// runtime) → <see cref="RdpBackend.None"/>: no installable backend
     /// exists there (post-boot installs through a package manager are
@@ -101,6 +103,7 @@ namespace VMCreate
             string? displayServer = null;
             (int Major, int Minor)? plasma = null;
             (int Major, int Minor)? gnome = null;
+            string? hyprland = null;
 
             // ── 1. Run the in-guest detection script ───────────────────────
             // Any failure (script exception, missing result line) leaves
@@ -124,6 +127,7 @@ namespace VMCreate
                 displayServer = ParseDetectLine(result);
                 plasma = ParsePlasmaLine(result);
                 gnome = ParseGnomeLine(result);
+                hyprland = ParseHyprlandLine(result);
                 if (displayServer is null)
                 {
                     logger.LogWarning(
@@ -232,7 +236,17 @@ namespace VMCreate
             bool wayrdpGnome = !wayrdpKde && resolved == RdpBackend.Lamco
                 && detected is { } dg && dg.SupportsWayrdpGnome()
                 && gnome is { } g && g.CompareTo(WayrdpMinGnome) >= 0;
-            if (wayrdpKde || wayrdpGnome)
+            // Hyprland on an Omarchy image: wayrdp's wlroots backend, the
+            // server's original target. Needs the Hyprland default the script
+            // actually found, a detected wayrdp-capable distro, and the
+            // omarchy tag: InstallWayrdpRdpStep only serves Hyprland on
+            // Omarchy images, so anything else would end without RDP.
+            bool wayrdpHyprland = !wayrdpKde && !wayrdpGnome && !switchedToWayland
+                && resolved == RdpBackend.Lamco
+                && hyprland is not null
+                && item.HasTag("omarchy") && item.SupportsWayrdp()
+                && detected is { } dh && dh.SupportsWayrdp();
+            if (wayrdpKde || wayrdpGnome || wayrdpHyprland)
                 resolved = RdpBackend.Wayrdp;
 
             // ── 4. Mutate the shared customizations IN PLACE ──────────────
@@ -256,6 +270,12 @@ namespace VMCreate
                 logger.LogInformation(
                     "Auto-select RDP backend: VM {VMName} runs GNOME {Major} on {Distro}. Selected: WAYRDP (GNOME backend).",
                     shell.VmName, gnome!.Value.Major, detected!.Value);
+            }
+            else if (wayrdpHyprland)
+            {
+                logger.LogInformation(
+                    "Auto-select RDP backend: VM {VMName} runs Hyprland {Version} on {Distro} (Omarchy). Selected: WAYRDP (wlroots backend).",
+                    shell.VmName, hyprland, detected!.Value);
             }
             else if (switchedToWayland)
             {
@@ -339,6 +359,26 @@ namespace VMCreate
         /// </summary>
         internal static (int Major, int Minor)? ParseGnomeLine(string output)
             => ParseVersionLine(output, "RDP_GNOME=", minorOptional: true);
+
+        /// <summary>
+        /// Parses the <c>RDP_HYPRLAND=&lt;version|unknown&gt;</c> line (last
+        /// occurrence). The line's presence is what counts; the value is
+        /// only logged. Null when absent or empty.
+        /// </summary>
+        internal static string? ParseHyprlandLine(string output)
+        {
+            string? last = null;
+            foreach (var line in output.Split('\n'))
+            {
+                var trimmed = line.Trim();
+                if (trimmed.StartsWith("RDP_HYPRLAND=", StringComparison.Ordinal)
+                    && trimmed.Length > "RDP_HYPRLAND=".Length)
+                {
+                    last = trimmed["RDP_HYPRLAND=".Length..];
+                }
+            }
+            return last;
+        }
 
         private static (int Major, int Minor)? ParseVersionLine(string output, string prefix, bool minorOptional = false)
         {

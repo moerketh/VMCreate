@@ -36,6 +36,16 @@ namespace VMCreate
         public UserPreferences Preferences { get; set; } = new UserPreferences();
 
         /// <summary>
+        /// True once the user picked a Remote Access backend on the
+        /// customization page in this run. Until then the page starts from the
+        /// image's default for the saved preference
+        /// (<see cref="RdpDesktopCompatibility.InitialBackend"/>), so changing
+        /// the selected image re-derives it instead of carrying over the
+        /// previous image's default.
+        /// </summary>
+        public bool RdpBackendChosenByUser { get; set; }
+
+        /// <summary>
         /// Seeds <see cref="Settings"/> and <see cref="Customizations"/> from
         /// <see cref="Preferences"/>. Called when the wizard starts (and after a
         /// Settings-window save) so every run starts from the user's habitual
@@ -48,6 +58,7 @@ namespace VMCreate
             Settings.NewDriveSizeInGB = Preferences.DefaultDiskSizeInGB;
 
             Customizations.RdpBackend = Preferences.RdpBackend;
+            RdpBackendChosenByUser = false;
             Customizations.ConsoleResolution = Preferences.DefaultConsoleResolution;
             Customizations.DnsMode = Preferences.DnsMode;
             Customizations.CustomNameservers = Preferences.CustomNameservers;

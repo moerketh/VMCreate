@@ -35,9 +35,9 @@ namespace VMCreate
     /// rather than inside a root-run script.
     /// </para>
     /// <para>
-    /// Not part of <see cref="RdpBackend.Auto"/> resolution — by design,
-    /// wayrdp is an explicit opt-in selection rather than an automatic
-    /// verdict.
+    /// Selected explicitly, or by <see cref="AutoRdpBackendResolveStep"/>
+    /// for Hyprland on Omarchy, KDE Plasma 6.3+ on Kali / Parrot and
+    /// GNOME 50+ on Kali.
     /// Runs at Order 237 (between the Lamco install at 235 and the
     /// <see cref="EnableGraphicalAutologinStep"/> at 238 — wayrdp's user
     /// unit is installed before the session is brought up). The result

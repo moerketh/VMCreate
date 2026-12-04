@@ -60,9 +60,12 @@ namespace VMCreate
                     DistributionOptions.Add(new DistributionOptionItem(step));
             }
 
-            // Seed from Customizations (pre-filled from the user's stored
-            // preferences).
-            _selectedRdpBackend = wizardData.Customizations.RdpBackend;
+            // Seed from Customizations once the user picked a backend in this
+            // run; until then from the image's default for the saved
+            // preference (Omarchy: wayrdp rather than a saved xrdp).
+            _selectedRdpBackend = wizardData.RdpBackendChosenByUser
+                ? wizardData.Customizations.RdpBackend
+                : RdpDesktopCompatibility.InitialBackend(wizardData.SelectedItem, wizardData.Preferences.RdpBackend);
             NormalizeRdpBackend();
             _isCustomDns = wizardData.Customizations.DnsMode == DnsMode.Custom;
             _customNameservers = wizardData.Customizations.CustomNameservers ?? "";
@@ -126,31 +129,42 @@ namespace VMCreate
         public bool IsRdpBackendAuto
         {
             get => _selectedRdpBackend == RdpBackend.Auto;
-            set { if (value) SelectedRdpBackend = RdpBackend.Auto; }
+            set { if (value) PickRdpBackend(RdpBackend.Auto); }
         }
 
         public bool IsRdpBackendXrdp
         {
             get => _selectedRdpBackend == RdpBackend.Xrdp;
-            set { if (value) SelectedRdpBackend = RdpBackend.Xrdp; }
+            set { if (value) PickRdpBackend(RdpBackend.Xrdp); }
         }
 
         public bool IsRdpBackendLamco
         {
             get => _selectedRdpBackend == RdpBackend.Lamco;
-            set { if (value) SelectedRdpBackend = RdpBackend.Lamco; }
+            set { if (value) PickRdpBackend(RdpBackend.Lamco); }
         }
 
         public bool IsRdpBackendWayrdp
         {
             get => _selectedRdpBackend == RdpBackend.Wayrdp;
-            set { if (value) SelectedRdpBackend = RdpBackend.Wayrdp; }
+            set { if (value) PickRdpBackend(RdpBackend.Wayrdp); }
         }
 
         public bool IsRdpBackendNone
         {
             get => _selectedRdpBackend == RdpBackend.None;
-            set { if (value) SelectedRdpBackend = RdpBackend.None; }
+            set { if (value) PickRdpBackend(RdpBackend.None); }
+        }
+
+        // A radio pick is the user's own choice for this run (see
+        // WizardData.RdpBackendChosenByUser); resets made by the page itself
+        // (NormalizeRdpBackend) go through SelectedRdpBackend and are not.
+        private bool _rdpBackendPickedHere;
+
+        private void PickRdpBackend(RdpBackend backend)
+        {
+            _rdpBackendPickedHere = true;
+            SelectedRdpBackend = backend;
         }
 
         /// <summary>
@@ -496,6 +510,7 @@ namespace VMCreate
             NormalizeRdpBackend();
 
             _wizardData.Customizations.RdpBackend = _selectedRdpBackend;
+            _wizardData.RdpBackendChosenByUser |= _rdpBackendPickedHere;
             _wizardData.Customizations.HtbVpnKeys = new List<HtbVpnKey>();
             _wizardData.Customizations.OvpnFilePath = null;
             _wizardData.Customizations.ConfigureHtbVpn = WillConfigureHtbVpn;
