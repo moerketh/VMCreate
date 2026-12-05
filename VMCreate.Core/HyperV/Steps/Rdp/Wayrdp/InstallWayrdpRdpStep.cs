@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -167,6 +168,62 @@ namespace VMCreate
                         $"wayrdp RDP Server install on VM {shell.VmName} reported no WAYRDP_RESULT line. " +
                         "The script exited zero but did not confirm success — treating as failure.");
             }
+
+            LogCapturePath(logger, shell.VmName, ParseCapturePath(result));
+        }
+
+        /// <summary>
+        /// The installer's capture verdict on Hyprland guests:
+        /// <c>WAYRDP_CAPTURE_PATH=&lt;path&gt; reason=&lt;r&gt; built_for=&lt;v&gt; running=&lt;v&gt;</c>.
+        /// The ext-image-copy fallback works but makes the pointer choppy, and a
+        /// failed plugin build used to leave no trace in the deployment log, so
+        /// it gets its own Warning line. Null when the line is absent (non-Hyprland
+        /// guests, older scripts).
+        /// </summary>
+        internal static WayrdpCaptureVerdict? ParseCapturePath(string output)
+        {
+            string? last = null;
+            foreach (var line in output.Split('\n'))
+            {
+                var trimmed = line.Trim();
+                if (trimmed.StartsWith("WAYRDP_CAPTURE_PATH=", StringComparison.Ordinal))
+                    last = trimmed;
+            }
+            if (last is null) return null;
+
+            var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var token in last.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                int eq = token.IndexOf('=');
+                if (eq > 0) fields[token[..eq]] = token[(eq + 1)..];
+            }
+            string Get(string key) => fields.TryGetValue(key, out var v) && v.Length > 0 ? v : "unknown";
+            return new WayrdpCaptureVerdict(
+                Get("WAYRDP_CAPTURE_PATH"), Get("reason"), Get("built_for"), Get("running"));
+        }
+
+        private static void LogCapturePath(ILogger logger, string vmName, WayrdpCaptureVerdict? verdict)
+        {
+            if (verdict is null) return;
+            if (verdict.UsesPlugin)
+            {
+                logger.LogInformation(
+                    "wayrdp capture on VM {VMName}: shm-plugin (plugin built for Hyprland {BuiltFor}; running compositor {Running})",
+                    vmName, verdict.BuiltFor, verdict.Running);
+            }
+            else
+            {
+                logger.LogWarning(
+                    "wayrdp capture on VM {VMName}: ext-image-copy FALLBACK ({Reason}; Hyprland headers {BuiltFor}, running compositor {Running}). " +
+                    "Enhanced Session works, but every frame costs a full re-render and the pointer will feel choppy. " +
+                    "The install result above holds the compiler errors.",
+                    vmName, verdict.Reason, verdict.BuiltFor, verdict.Running);
+            }
+        }
+
+        internal sealed record WayrdpCaptureVerdict(string Path, string Reason, string BuiltFor, string Running)
+        {
+            public bool UsesPlugin => Path == "shm-plugin";
         }
 
         private static (WayrdpOutcome outcome, string detail) ParseResultLine(string output)

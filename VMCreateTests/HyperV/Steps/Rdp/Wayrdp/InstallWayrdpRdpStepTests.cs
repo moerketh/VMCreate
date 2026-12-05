@@ -147,7 +147,7 @@ namespace VMCreate.Tests.HyperV.Steps
             _shell.Verify(s => s.CopyContentAsync(
                 It.Is<string>(content => content.Contains("WAYRDP_TARBALL_URL")
                                          && content.Contains("releases/latest/download/")
-                                         && content.Contains("4579c8f08473d894d0c123105f91c49e36759c35ce545b55e5c2b438f7b142dd")
+                                         && content.Contains("3c7cea51e62cc3233c130fe07b878433132371dfdc6bf13c1d8728f990f9e1f8")
                                          && !content.Contains("__WAYRDP_PKG")),
                 It.Is<string>(p => p.StartsWith("/tmp/install_wayrdp_") && p.EndsWith(".sh")),
                 It.IsAny<CancellationToken>()), Times.Once);
@@ -184,7 +184,7 @@ namespace VMCreate.Tests.HyperV.Steps
             await _step.ExecuteAsync(_shell.Object, _supportedItem, _wayrdpCustomizations, _logger.Object, CancellationToken.None);
 
             Assert.IsNotNull(copiedContent);
-            StringAssert.Contains(copiedContent, "vmcreate wayrdp autostart", "marker keeps the hook idempotent");
+            StringAssert.Contains(copiedContent, "-- wayrdp autostart", "marker keeps the hook idempotent");
             StringAssert.Contains(copiedContent, "o.exec_on_start(\"systemctl --user start wayrdp.service\")");
             StringAssert.Contains(copiedContent, "dbus-update-activation-environment --systemd WAYLAND_DISPLAY",
                 "the unit's ConditionEnvironment=WAYLAND_DISPLAY needs the session env imported first");
@@ -207,7 +207,7 @@ namespace VMCreate.Tests.HyperV.Steps
             await _step.ExecuteAsync(_shell.Object, _supportedItem, _wayrdpCustomizations, _logger.Object, CancellationToken.None);
 
             Assert.IsNotNull(copiedContent);
-            var start = copiedContent.IndexOf("cat > \"$DROPIN_DIR/shm.conf\" <<'SHM_EOF'", StringComparison.Ordinal);
+            var start = copiedContent.IndexOf("cat > \"$dropin/shm.conf\" <<'SHM_EOF'", StringComparison.Ordinal);
             var end = copiedContent.IndexOf("\nSHM_EOF", start, StringComparison.Ordinal);
             Assert.IsTrue(start >= 0 && end > start, "shm-plugin drop-in heredoc not found");
             var dropIn = copiedContent.Substring(start, end - start);
@@ -269,6 +269,61 @@ namespace VMCreate.Tests.HyperV.Steps
                 _step.ExecuteAsync(_shell.Object, _supportedItem, _wayrdpCustomizations, _logger.Object, CancellationToken.None));
 
             _shell.Verify(s => s.CopyContentAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [TestMethod]
+        public void ParseCapturePath_PluginBuilt()
+        {
+            var v = InstallWayrdpRdpStep.ParseCapturePath(
+                "Hyprland: headers 0.57.2, running compositor 0.57.2\n" +
+                "WAYRDP_CAPTURE_PATH=shm-plugin reason=plugin-built built_for=0.57.2 running=0.57.2\n" +
+                "WAYRDP_RESULT=ok\n");
+
+            Assert.IsNotNull(v);
+            Assert.IsTrue(v.UsesPlugin);
+            Assert.AreEqual("plugin-built", v.Reason);
+            Assert.AreEqual("0.57.2", v.BuiltFor);
+            Assert.AreEqual("0.57.2", v.Running);
+        }
+
+        [TestMethod]
+        public void ParseCapturePath_BuildFailure_IsTheFallback()
+        {
+            // Omarchy 4.6: Hyprland 0.57 headers against a plugin written for
+            // 0.56; the build failed and nothing in the log said so.
+            var v = InstallWayrdpRdpStep.ParseCapturePath(
+                "WAYRDP_CAPTURE_PATH=ext-image-copy reason=plugin-build-failed built_for=0.57.2 running=unknown\r\nWAYRDP_RESULT=ok");
+
+            Assert.IsNotNull(v);
+            Assert.IsFalse(v.UsesPlugin);
+            Assert.AreEqual("ext-image-copy", v.Path);
+            Assert.AreEqual("plugin-build-failed", v.Reason);
+            Assert.AreEqual("unknown", v.Running);
+        }
+
+        [TestMethod]
+        public void ParseCapturePath_AbsentOnNonHyprlandGuests()
+        {
+            Assert.IsNull(InstallWayrdpRdpStep.ParseCapturePath("wayrdp installed\nWAYRDP_RESULT=ok\n"));
+        }
+
+        [TestMethod]
+        public void InstallScript_ReportsCapturePathAndSets120Hz()
+        {
+            string script = ScriptResourceLoader.Load("install_wayrdp.sh");
+
+            StringAssert.Contains(script, "WAYRDP_CAPTURE_PATH=");
+            StringAssert.Contains(script, "Environment=WAYRDP_OUTPUT_HZ=120");
+            Assert.IsFalse(script.Contains("make -C \"$PLUGIN_BUILD\" >/dev/null"),
+                "the plugin build output must be kept, not discarded");
+            // Omarchy rolls Hyprland forward on each -Syu; the hook rebuilds the
+            // plugin, and a failed rebuild must drop the shm-plugin drop-in, or
+            // wayrdp waits for plugin frames forever (black client).
+            StringAssert.Contains(script, "/etc/pacman.d/hooks/wayrdp-hyprland-plugin.hook");
+            StringAssert.Contains(script, "Target = hyprland");
+            StringAssert.Contains(script, "rm -f \"$dropin/shm.conf\" \"$so\"");
+            Assert.IsFalse(script.ToLowerInvariant().Contains("vmcreate wayrdp autostart (see"),
+                "guest files carry no VMCreate names");
         }
     }
 }

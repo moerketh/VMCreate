@@ -44,9 +44,9 @@ set -o pipefail
 # version-numbered, so a `releases/latest` that no longer carries this
 # exact asset 404s loudly instead of silently installing a different one.
 WAYRDP_REPO="moerketh/wayrdp"
-WAYRDP_VERSION="0.4.0"
+WAYRDP_VERSION="0.4.1"
 WAYRDP_TARBALL="wayrdp-${WAYRDP_VERSION}-linux-x86_64.tar.gz"
-WAYRDP_TARBALL_SHA256="4579c8f08473d894d0c123105f91c49e36759c35ce545b55e5c2b438f7b142dd"
+WAYRDP_TARBALL_SHA256="3c7cea51e62cc3233c130fe07b878433132371dfdc6bf13c1d8728f990f9e1f8"
 WAYRDP_TARBALL_URL="https://github.com/${WAYRDP_REPO}/releases/latest/download/${WAYRDP_TARBALL}"
 
 DEGRADED=0
@@ -251,132 +251,203 @@ echo "Binary linkage OK."
 # -- Hyprland shm-capture plugin (optional, best-effort) ---------------------
 # Hyprland guests get the zero-repaint capture path: the compositor plugin
 # ships SOURCE-ONLY (Hyprland has no stable C++ ABI) and must be built on the
-# guest against its own headers. When the build works we also enable the
-# shm-plugin capture drop-in and the autostart plugin-load hook; on any
-# failure wayrdp falls back to ext-image-copy-capture, which still works but
-# costs a full re-render + readPixels per frame (~40ms at 1080p on llvmpipe).
-PLUGIN_SRC_DIR="/usr/local/share/wayrdp/plugins/hyprland-capture"
-if [ ! -d "$PLUGIN_SRC_DIR" ] && command -v hyprctl >/dev/null 2>&1; then
-    echo "NOTE: Hyprland shm-capture plugin source not at $PLUGIN_SRC_DIR;"
-    echo "      capture uses ext-image-copy (slower, still functional)."
-fi
-if [ -d "$PLUGIN_SRC_DIR" ] && command -v hyprctl >/dev/null 2>&1; then
-    # Resolve the desktop user early for plugin paths (AUTOLOGIN_USER is
-    # re-resolved below for the unit; same logic).
+# guest against its own headers. Without it wayrdp uses ext-image-copy, which
+# still works but re-renders the output for every frame (choppy pointer).
+#
+# The build lives in one guest script, hyprland-plugin-rebuild, run here once
+# and again by a pacman hook after every Hyprland upgrade: Omarchy rolls
+# Hyprland forward on each -Syu, and a plugin built for the old version no
+# longer loads. Each run builds the plugin and enables the shm-plugin drop-in,
+# or, when the build fails, REMOVES that drop-in: wayrdp has no fallback of its
+# own and would wait for plugin frames forever (black client). Each run ends
+# with one machine-readable verdict,
+#   WAYRDP_CAPTURE_PATH=<shm-plugin|ext-image-copy> reason=<...> built_for=<v> running=<v>
+# which InstallWayrdpRdpStep logs on its own line (a Warning for the
+# fallback); hook runs also log it to the journal (tag wayrdp-plugin).
+if command -v hyprctl >/dev/null 2>&1; then
     PLUGIN_USER="__AUTOLOGIN_USER__"
     if [ "$PLUGIN_USER" = "__AUTOLOGIN_USER__" ] || [ -z "$PLUGIN_USER" ]; then
         PLUGIN_USER="$(awk -F: '$3 >= 1000 && $3 < 65534 && $6 != "" {print $1; exit}' /etc/passwd 2>/dev/null || echo "")"
     fi
     if [ -n "$PLUGIN_USER" ] && id "$PLUGIN_USER" >/dev/null 2>&1; then
         PLUGIN_HOME="$(getent passwd "$PLUGIN_USER" | cut -d: -f6)"
-        PLUGIN_DIR="$PLUGIN_HOME/.local/share/wayrdp"
-        PLUGIN_SO="$PLUGIN_DIR/hyprland-capture.so"
-        mkdir -p "$PLUGIN_DIR" 2>/dev/null || true
-        chown "$PLUGIN_USER":"$PLUGIN_USER" "$PLUGIN_DIR" 2>/dev/null || true
-        BUILD_OK=0
-        if command -v g++ >/dev/null 2>&1 && pkg-config --exists hyprland 2>/dev/null; then
-            # Build in a staging dir as the desktop user so no root-owned
-            # artifacts land in the user's home.
-            PLUGIN_BUILD="$(mktemp -d /tmp/wayrdp-plugin.XXXXXX)"
-            cp "$PLUGIN_SRC_DIR/main.cpp" "$PLUGIN_SRC_DIR/Makefile" "$PLUGIN_BUILD/"
-            chown -R "$PLUGIN_USER":"$PLUGIN_USER" "$PLUGIN_BUILD" 2>/dev/null || true
-            if sudo -u "$PLUGIN_USER" make -C "$PLUGIN_BUILD" >/dev/null 2>&1 \
-               && [ -f "$PLUGIN_BUILD/wayrdp-capture.so" ]; then
-                # Canonical name: hyprland-capture.so. An earlier rev shipped
-                # main-v2/v2 names; a boot hook that loads a stale -v2 path
-                # leaves two plugin instances fighting over the shm.
-                install -m 644 "$PLUGIN_BUILD/wayrdp-capture.so" "$PLUGIN_SO"
-                chown "$PLUGIN_USER":"$PLUGIN_USER" "$PLUGIN_SO" 2>/dev/null || true
-                BUILD_OK=1
-                echo "Hyprland shm-capture plugin built: $PLUGIN_SO"
-            fi
-            rm -rf "$PLUGIN_BUILD" 2>/dev/null || true
-            # Remove stale plugin .so files from earlier revs so no boot hook
-            # (or manual load) can pick an old build — hyprctl dedupes plugin
-            # unloads by exact load-path string, so mixed paths cause
-            # double-instances that race the capture shm.
-            find "$PLUGIN_DIR" -maxdepth 1 -name '*.so' ! -name 'hyprland-capture.so' \
-                -delete 2>/dev/null || true
-        else
-            echo "NOTE: skipping Hyprland plugin build (need g++ + hyprland pkg-config);"
-            echo "      capture falls back to ext-image-copy (slower, still functional)."
-        fi
+        REBUILD="/usr/local/lib/wayrdp/hyprland-plugin-rebuild"
+        mkdir -p /usr/local/lib/wayrdp
+        cat > "$REBUILD" <<'REBUILD_EOF'
+#!/bin/bash
+# Rebuild the wayrdp Hyprland capture plugin against the installed Hyprland
+# and point wayrdp's capture path at the result. Runs as root: once at wayrdp
+# install, then from the pacman hook after each Hyprland upgrade.
+#   usage: hyprland-plugin-rebuild <desktop-user>
+set -u
+U="${1:?usage: hyprland-plugin-rebuild <desktop-user>}"
+WAYRDP_VERSION="@WAYRDP_VERSION@"
+SRC="/usr/local/share/wayrdp/plugins/hyprland-capture"
 
-        if [ "$BUILD_OK" = "1" ]; then
-            # Enable the shm capture path via a user drop-in.
-            DROPIN_DIR="/home/$PLUGIN_USER/.config/systemd/user/wayrdp.service.d"
-            if [ -d "$PLUGIN_HOME" ]; then
-                DROPIN_DIR="$PLUGIN_HOME/.config/systemd/user/wayrdp.service.d"
-            fi
-            mkdir -p "$DROPIN_DIR" 2>/dev/null || true
-            cat > "$DROPIN_DIR/shm.conf" <<'SHM_EOF'
-# Enable the Hyprland plugin shm capture path (wayrdp backend-wlroots).
-# The plugin is loaded separately via the Hyprland autostart hook. The
-# segment is per-monitor ($XDG_RUNTIME_DIR/wayrdp-capture-<output>, a 0700
-# user-owned tmpfs since wayrdp 0.2.0 — no other local user can pre-create
-# the name) so concurrent sessions cannot race one buffer; if the plugin is
-# missing the pump waits for its output's segment. Only install this
-# drop-in with a successfully built plugin.
-# WAYRDP_CLIENT_CURSOR: the RDP client draws the pointer locally and the
-# plugin leaves Hyprland's cursor out of the video (no cursor lag). A plugin
-# without that support keeps the cursor painted, as before.
+say() { echo "$*"; logger -t wayrdp-plugin -- "$*" 2>/dev/null || true; }
+
+uid="$(id -u "$U" 2>/dev/null)" || { say "WARNING: user $U not found; plugin not built."; exit 0; }
+home="$(getent passwd "$U" | cut -d: -f6)"
+dir="$home/.local/share/wayrdp"
+so="$dir/hyprland-capture.so"
+dropin="$home/.config/systemd/user/wayrdp.service.d"
+as_user() { runuser -u "$U" -- env XDG_RUNTIME_DIR="/run/user/$uid" "$@"; }
+
+headers="$(pkg-config --modversion hyprland 2>/dev/null || true)"
+running=""
+sig="$(ls -t "/run/user/$uid/hypr" 2>/dev/null | head -n1)"
+if [ -n "$sig" ]; then
+    running="$(as_user env HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl version 2>/dev/null \
+        | sed -n 's/.*Tag: v\{0,1\}\([^ ,]*\).*/\1/p' | head -n1)"
+fi
+say "Hyprland: headers ${headers:-missing}, running compositor ${running:-none/unknown}; plugin source from wayrdp ${WAYRDP_VERSION}."
+
+path="ext-image-copy"
+reason=""
+mkdir -p "$dir" "$dropin"
+chown "$U:$U" "$dir" "$dropin" 2>/dev/null || true
+if [ ! -d "$SRC" ]; then
+    reason="plugin-source-missing"
+    say "WARNING: plugin source not at $SRC."
+elif ! command -v g++ >/dev/null 2>&1 || ! pkg-config --exists hyprland 2>/dev/null; then
+    reason="no-compiler-or-headers"
+    say "WARNING: cannot build the plugin (need g++ and the hyprland headers)."
+else
+    # Build as the desktop user in a staging dir, so no root-owned files land
+    # in the user's home. Keep the compiler output for the failure report.
+    build="$(mktemp -d /tmp/wayrdp-plugin.XXXXXX)"
+    cp "$SRC/main.cpp" "$SRC/Makefile" "$build/"
+    chown -R "$U:$U" "$build"
+    if runuser -u "$U" -- make -C "$build" >"$build/build.log" 2>&1 && [ -f "$build/wayrdp-capture.so" ]; then
+        # Canonical name hyprland-capture.so: the autostart hook loads it by
+        # absolute path, and mixed paths double-load and race the shm.
+        install -m 644 -o "$U" -g "$U" "$build/wayrdp-capture.so" "$so"
+        path="shm-plugin"
+        reason="plugin-built"
+        say "Plugin built against Hyprland ${headers}: $so"
+    else
+        reason="plugin-build-failed"
+        say "WARNING: plugin build FAILED against Hyprland ${headers} headers (plugin source from wayrdp ${WAYRDP_VERSION}). Compiler errors:"
+        grep -E ': (fatal )?error|Error [0-9]' "$build/build.log" 2>/dev/null | head -n 12 | while IFS= read -r l; do say "  | $l"; done
+    fi
+    rm -rf "$build"
+fi
+find "$dir" -maxdepth 1 -name '*.so' ! -name 'hyprland-capture.so' -delete 2>/dev/null || true
+
+if [ "$path" = "shm-plugin" ]; then
+    cat > "$dropin/shm.conf" <<'SHM_EOF'
+# Capture frames through the wayrdp Hyprland plugin (loaded from the Hyprland
+# autostart). Written only after a successful plugin build; the rebuild
+# script removes it again when a build against a newer Hyprland fails, since
+# wayrdp would otherwise wait for plugin frames forever.
+# WAYRDP_CLIENT_CURSOR: the RDP client draws the pointer and the plugin leaves
+# Hyprland's cursor out of the video.
 [Service]
 Environment=WAYRDP_CAPTURE=shm-plugin
 Environment=WAYRDP_CLIENT_CURSOR=1
 SHM_EOF
-            chown -R "$PLUGIN_USER":"$PLUGIN_USER" "$DROPIN_DIR" 2>/dev/null || true
-            echo "shm-plugin drop-in written ($DROPIN_DIR/shm.conf)."
+    chown "$U:$U" "$dropin/shm.conf"
+else
+    # A plugin built for an older Hyprland no longer loads: drop it and the
+    # shm-plugin drop-in, so the next wayrdp start uses ext-image-copy.
+    rm -f "$dropin/shm.conf" "$so"
+fi
+# Pick up the drop-in change in the (lingering) user manager. A wayrdp that
+# is already running keeps its current path until it restarts.
+as_user systemctl --user daemon-reload >/dev/null 2>&1 || true
 
-            # Plugin autoload: Hyprland Lua hook, same file as the unit hook
-            # below. hyprctl plugin load is keyed by absolute path, so the
-            # filename must match across boots.
-            AUTO_LUA="$PLUGIN_HOME/.config/hypr/autostart.lua"
-            if [ -d "$PLUGIN_HOME/.config/hypr" ] || command -v hyprctl >/dev/null 2>&1; then
-                mkdir -p "$PLUGIN_HOME/.config/hypr" 2>/dev/null || true
-                # Remove the previous hook variant: it gated on
-                # `hyprctl devices -j` every 250ms at compositor start, and
-                # Hyprland 0.56.2 devicesRequest null-derefs an IKeyboard
-                # when that poll races virtual-keyboard create/destroy —
-                # exactly what vmconnect's connect/fail/retry churn produces
-                # right after a wrapper relaunch (observed live: compositor
-                # SIGSEGV in IKeyboard::getActiveLayoutIndex on every restart
-                # while the client retried). Never call devices from here
-                # again. Plain `plugin load` is a plain hyprctl subcommand
-                # (PluginSystem), not a HyprCtl JSON request, so it is safe
-                # before xkb init; the retry loop alone covers the early
-                # "socket not up yet" window it was written for.
-                if grep -q "active_keymap" "$AUTO_LUA" 2>/dev/null; then
-                    sed -i '/-- wayrdp shm-capture plugin/,/^os\.execute/d' "$AUTO_LUA" 2>/dev/null || true
-                    echo "Removed stale devices-poll plugin hook from $AUTO_LUA."
-                fi
-                if ! grep -q "hyprland-capture.so" "$AUTO_LUA" 2>/dev/null; then
-                    cat >> "$AUTO_LUA" <<'PLUG_EOF'
--- wayrdp shm-capture plugin (added by VMCreate install_wayrdp.sh): loads the
--- compositor plugin that feeds $XDG_RUNTIME_DIR/wayrdp-capture-<output>
--- (moved out of /dev/shm in wayrdp 0.2.0). Runs during
--- config parse, before the Hyprland IPC socket necessarily exists, so a
--- bare load races the socket (observed live: "no plugins loaded" after
--- login). Retry in a backgrounded shell for up to ~15s. If it ultimately
--- fails, wayrdp falls back to waiting on shm; the ext-image-copy path only
--- returns after removing the shm.conf drop-in.
---
--- NOTE: do not gate this on `hyprctl devices` — devicesRequest has a
--- null-deref race against virtual-keyboard create/destroy in Hyprland
--- 0.56.2 and SEGV'd the compositor during real-client churn.
+if [ "$path" = "shm-plugin" ]; then
+    say "Capture path: shm-plugin (plugin built for Hyprland ${headers}; client-drawn cursor on)."
+else
+    say "Capture path: ext-image-copy FALLBACK (${reason}); the pointer will feel choppy."
+fi
+say "WAYRDP_CAPTURE_PATH=${path} reason=${reason:-unknown} built_for=${headers:-none} running=${running:-unknown}"
+REBUILD_EOF
+        sed -i "s/@WAYRDP_VERSION@/${WAYRDP_VERSION}/" "$REBUILD"
+        chmod 755 "$REBUILD"
+
+        # 120 Hz headless output, plugin or not: Hyprland renders on damage
+        # only, so idle costs nothing, and the wait for the next render tick
+        # halves (16.7 -> 8.3 ms). Measured on the ext-image-copy path it
+        # made the pointer visibly smoother.
+        DROPIN_DIR="$PLUGIN_HOME/.config/systemd/user/wayrdp.service.d"
+        mkdir -p "$DROPIN_DIR"
+        cat > "$DROPIN_DIR/output-hz.conf" <<'HZ_EOF'
+[Service]
+Environment=WAYRDP_OUTPUT_HZ=120
+HZ_EOF
+        chown -R "$PLUGIN_USER":"$PLUGIN_USER" "$DROPIN_DIR" 2>/dev/null || true
+        echo "Headless output refresh: 120 Hz ($DROPIN_DIR/output-hz.conf)."
+
+        # Plugin autoload, written whatever this build's outcome: a later
+        # rebuild from the pacman hook can succeed, and loading a missing .so
+        # just fails quietly. hyprctl plugin load is keyed by absolute path,
+        # so the filename must match across boots.
+        AUTO_LUA="$PLUGIN_HOME/.config/hypr/autostart.lua"
+        mkdir -p "$PLUGIN_HOME/.config/hypr" 2>/dev/null || true
+        # Remove the previous hook variant: it gated on `hyprctl devices -j`
+        # every 250ms at compositor start, and Hyprland 0.56.2 devicesRequest
+        # null-derefs an IKeyboard when that poll races virtual-keyboard
+        # create/destroy, exactly what vmconnect's connect/fail/retry churn
+        # produces (observed live: compositor SIGSEGV in
+        # IKeyboard::getActiveLayoutIndex). Never call devices from here.
+        if grep -q "active_keymap" "$AUTO_LUA" 2>/dev/null; then
+            sed -i '/-- wayrdp shm-capture plugin/,/^os\.execute/d' "$AUTO_LUA" 2>/dev/null || true
+            echo "Removed stale devices-poll plugin hook from $AUTO_LUA."
+        fi
+        if ! grep -q "hyprland-capture.so" "$AUTO_LUA" 2>/dev/null; then
+            cat >> "$AUTO_LUA" <<'PLUG_EOF'
+-- wayrdp shm-capture plugin: loads the compositor plugin that feeds
+-- $XDG_RUNTIME_DIR/wayrdp-capture-<output>. Runs during config parse,
+-- before the Hyprland IPC socket necessarily exists, so retry in a
+-- backgrounded shell for up to ~15s. The plugin itself refuses to load into
+-- a Hyprland it was not built for; /usr/local/lib/wayrdp/hyprland-plugin-rebuild
+-- (run by a pacman hook) rebuilds it after Hyprland upgrades.
+-- Do not gate this on `hyprctl devices`: devicesRequest raced
+-- virtual-keyboard create/destroy in Hyprland 0.56.2 and crashed it.
 os.execute("sh -c '(for i in $(seq 1 60); do hyprctl plugin load $HOME/.local/share/wayrdp/hyprland-capture.so >/dev/null 2>&1 && exit 0; sleep 0.25; done) &'")
 PLUG_EOF
-                    chown "$PLUGIN_USER":"$PLUGIN_USER" "$AUTO_LUA" 2>/dev/null || true
-                    echo "Wrote plugin autoload hook to $AUTO_LUA."
-                fi
-            fi
+            chown "$PLUGIN_USER":"$PLUGIN_USER" "$AUTO_LUA" 2>/dev/null || true
+            echo "Wrote plugin autoload hook to $AUTO_LUA."
+        fi
 
-            # If a session is live, load the plugin right now (ignore the
-            # "twice" error — load is idempotent-keyed by path).
-            if [ -d "/run/user/$(id -u "$PLUGIN_USER")/hypr" ]; then
-                sudo -u "$PLUGIN_USER" XDG_RUNTIME_DIR="/run/user/$(id -u "$PLUGIN_USER")" \
-                    hyprctl plugin load "$PLUGIN_SO" >/dev/null 2>&1 || true
+        # Rebuild after every Hyprland upgrade (Arch-based guests).
+        if [ -d /etc/pacman.d ] || command -v pacman >/dev/null 2>&1; then
+            mkdir -p /etc/pacman.d/hooks
+            cat > /etc/pacman.d/hooks/wayrdp-hyprland-plugin.hook <<HOOK_EOF
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = hyprland
+
+[Action]
+Description = Rebuilding the wayrdp Hyprland capture plugin for the new Hyprland...
+When = PostTransaction
+Exec = $REBUILD $PLUGIN_USER
+HOOK_EOF
+            echo "pacman hook: /etc/pacman.d/hooks/wayrdp-hyprland-plugin.hook rebuilds the plugin after Hyprland upgrades."
+        else
+            echo "NOTE: no pacman; the plugin is not rebuilt automatically after Hyprland upgrades (run $REBUILD $PLUGIN_USER)."
+        fi
+
+        # Build now. Its last line is the WAYRDP_CAPTURE_PATH verdict.
+        "$REBUILD" "$PLUGIN_USER"
+
+        # If a session is live and the build worked, load the plugin right
+        # away (load is keyed by path, so a repeat is harmless; the plugin
+        # refuses to load into a compositor older than its headers).
+        if [ -f "$PLUGIN_HOME/.local/share/wayrdp/hyprland-capture.so" ]; then
+            _uid="$(id -u "$PLUGIN_USER")"
+            _sig="$(ls -t "/run/user/$_uid/hypr" 2>/dev/null | head -n1)"
+            if [ -n "$_sig" ]; then
+                runuser -u "$PLUGIN_USER" -- env XDG_RUNTIME_DIR="/run/user/$_uid" HYPRLAND_INSTANCE_SIGNATURE="$_sig" \
+                    hyprctl plugin load "$PLUGIN_HOME/.local/share/wayrdp/hyprland-capture.so" >/dev/null 2>&1 || true
             fi
         fi
+    else
+        echo "WARNING: no desktop user resolved; Hyprland shm-capture plugin not built."
+        echo "WAYRDP_CAPTURE_PATH=ext-image-copy reason=no-desktop-user built_for=$(pkg-config --modversion hyprland 2>/dev/null || echo none) running=unknown"
     fi
 fi
 
@@ -603,10 +674,12 @@ run_as_user systemctl --user daemon-reload 2>/dev/null || true
 if command -v Hyprland >/dev/null 2>&1 || [ -d "$USER_HOME/.config/hypr" ]; then
     AUTO_LUA="$USER_HOME/.config/hypr/autostart.lua"
     mkdir -p "$USER_HOME/.config/hypr" 2>/dev/null || true
-    if ! grep -q 'vmcreate wayrdp autostart' "$AUTO_LUA" 2>/dev/null; then
+    # Marker check also accepts the old "vmcreate wayrdp autostart" text, so
+    # a rerun on an older guest does not add a second hook.
+    if ! grep -qE 'vmcreate wayrdp autostart|^-- wayrdp autostart' "$AUTO_LUA" 2>/dev/null; then
         cat >> "$AUTO_LUA" <<'START_EOF'
 
--- vmcreate wayrdp autostart (see install_wayrdp.sh): graphical-session.target
+-- wayrdp autostart: graphical-session.target
 -- never activates on Omarchy (start-hyprland runs outside the uwsm chain), so
 -- import the Wayland env into the systemd user manager and start wayrdp
 -- directly at hyprland.start.
@@ -634,13 +707,14 @@ fi
 # permanent black vmconnect until manual SSH intervention, which is worse than
 # a retrying log loop). Original is preserved at start-hyprland.real.
 START_HL="/usr/bin/start-hyprland"
-if [ -f "$START_HL" ] && ! grep -q "VMC_DETERMINISTIC_WRAPPER" "$START_HL" 2>/dev/null; then
+# Marker check also accepts the old VMC_DETERMINISTIC_WRAPPER marker.
+if [ -f "$START_HL" ] && ! grep -qE "VMC_DETERMINISTIC_WRAPPER|DETERMINISTIC_START_HYPRLAND_WRAPPER" "$START_HL" 2>/dev/null; then
     if [ ! -f "${START_HL}.real" ]; then
         cp -a "$START_HL" "${START_HL}.real" 2>/dev/null || true
     fi
     cat > "$START_HL" <<'START_HL_EOF'
 #!/bin/bash
-# VMC_DETERMINISTIC_WRAPPER — VMCreate install_wayrdp.sh
+# DETERMINISTIC_START_HYPRLAND_WRAPPER (original at start-hyprland.real)
 # Drop-in for Omarchy's start-hyprland. Launches Hyprland with the args passed
 # through after `--` (sddm greeter passes `--config <greeter.lua>`; the session
 # entry passes none). On an unclean exit it does NOT relaunch with --safe-mode:
@@ -654,7 +728,7 @@ PASS=("$@")
 HYPRLAND_BIN="$(command -v Hyprland || echo /usr/bin/Hyprland)"
 LOG="$HOME/.cache/hyprland/start-hyprland.wrapper.log"
 mkdir -p "$(dirname "$LOG")" 2>/dev/null || LOG=/dev/null
-echo "[$(date -Is)] start-hyprland(VMCreate): launch '$HYPRLAND_BIN ${PASS[*]}'" >>"$LOG" 2>/dev/null
+echo "[$(date -Is)] start-hyprland(wrapper): launch '$HYPRLAND_BIN ${PASS[*]}'" >>"$LOG" 2>/dev/null
 # Never leave a dead desktop: retry FOREVER with capped exponential backoff.
 # The previous bounded give-up was the second half of the crash-loop bug —
 # a transient boot-time 0.56.2 devicesRequest SEGV plus wayrdp's IPC storm
@@ -679,7 +753,7 @@ START_HL_EOF
     chmod 755 "$START_HL"
     echo "Installed deterministic start-hyprland wrapper (no --safe-mode fallback)."
 else
-    echo "start-hyprland already a VMCreate deterministic wrapper (or absent); skipping."
+    echo "start-hyprland already the deterministic wrapper (or absent); skipping."
 fi
 
 # Start it now if a Wayland session is already up; otherwise the autostart
