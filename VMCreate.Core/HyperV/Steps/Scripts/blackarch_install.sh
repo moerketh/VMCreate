@@ -1,14 +1,15 @@
 #!/bin/bash
 # Converts a stock Arch Linux image into BlackArch: bootstrap the BlackArch
 # repository (strap.sh + keyring), sync package databases, then install a
-# curated subset of pentesting tools.
+# curated set of common pentesting tools. The full BlackArch repository stays
+# available afterwards (`pacman -S <tool>`, or a group such as
+# blackarch-webapp).
 #
 # Contract: the terminal line is BLACKARCH_RESULT=ok|degraded.
-#   ok       — repo added, core group + all individual tools installed.
-#   degraded — repo and core group installed; a best-effort individual
-#              package failed to install.
-# Hard failures (repo bootstrap, keyring, or core-group install) exit
-# non-zero WITHOUT a result line so the caller treats them as failures.
+#   ok       — repo added, all curated tools installed.
+#   degraded — repo added; a best-effort tool failed to install.
+# Hard failures (repo bootstrap, sync, keyring) exit non-zero WITHOUT a
+# result line so the caller treats them as failures.
 
 set -o pipefail
 
@@ -58,15 +59,13 @@ pacman -S --noconfirm --needed blackarch-keyring || {
     exit 1
 }
 
-# -- Core tool group (required) --------------------------------------------
-if ! pacman -S --noconfirm --needed blackarch-pentest; then
-    echo "ERROR: failed to install the blackarch-pentest group." >&2
-    exit 1
-fi
-
-# -- Common individual tools (best-effort) ----------------------------------
-# A missing or failed individual package must not fail the deployment — the
-# repo and core group are in place. Track failure to report 'degraded'.
+# -- Curated tools (best-effort) ---------------------------------------------
+# There is no "pentest" group in the BlackArch repository (its groups are
+# blackarch plus categories such as blackarch-scanner), and requiring the
+# nonexistent blackarch-pentest failed every BlackArch deployment. Install
+# common tools instead: most come from Arch's own repositories, burpsuite and
+# nuclei from BlackArch's, which also shows that repository works. A missing
+# or failed package must not fail the deployment; it reports 'degraded'.
 degraded=0
 for pkg in nmap wireshark-qt metasploit burpsuite john hashcat sqlmap aircrack-ng hydra nuclei; do
     if ! pacman -S --noconfirm --needed "$pkg"; then

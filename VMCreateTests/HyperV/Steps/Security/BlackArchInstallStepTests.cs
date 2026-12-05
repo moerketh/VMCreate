@@ -80,7 +80,7 @@ namespace VMCreate.Tests.HyperV.Steps
         [TestMethod]
         public async Task ExecuteAsync_ResultLine_Ok_Succeeds()
         {
-            SetupScriptResult("installing blackarch-pentest...\nBLACKARCH_RESULT=ok");
+            SetupScriptResult("installing tools...\nBLACKARCH_RESULT=ok");
 
             await _step.ExecuteAsync(_shell.Object, _blackArchItem, _customizations, _logger.Object, CancellationToken.None);
         }
@@ -142,7 +142,12 @@ namespace VMCreate.Tests.HyperV.Steps
 
             Assert.IsNotNull(copiedContent);
             StringAssert.Contains(copiedContent, "strap.sh", "bootstraps the BlackArch repository");
-            StringAssert.Contains(copiedContent, "blackarch-pentest", "installs the core pentest group");
+            // BlackArch has no blackarch-pentest group; requiring it failed every
+            // BlackArch deployment with "target not found".
+            Assert.IsFalse(copiedContent.Contains("--needed blackarch-pentest"),
+                "must not install the nonexistent blackarch-pentest group");
+            StringAssert.Contains(copiedContent, "burpsuite", "installs tools from the BlackArch repository");
+            StringAssert.Contains(copiedContent, "nuclei", "installs tools from the BlackArch repository");
             StringAssert.Contains(copiedContent, "BLACKARCH_RESULT=", "carries the result-line contract");
             // The strap must be integrity-verified, not blindly executed.
             StringAssert.Contains(copiedContent, "sha1sum -c", "strap.sh is checksum-verified before execution");

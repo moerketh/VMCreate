@@ -20,9 +20,10 @@ namespace VMCreate
     /// </para>
     /// <para>
     /// The script bootstraps the BlackArch repo via upstream's
-    /// <c>strap.sh</c>, syncs package databases, then installs the
-    /// <c>blackarch-pentest</c> group plus a small set of common individual
-    /// tools. It emits a terminal <c>BLACKARCH_RESULT=ok|degraded</c>
+    /// <c>strap.sh</c>, syncs package databases, then installs a small set
+    /// of common tools (the BlackArch repository has no "pentest" group; the
+    /// rest of it stays available through pacman). It emits a terminal
+    /// <c>BLACKARCH_RESULT=ok|degraded</c>
     /// contract line. A failed repo bootstrap or a failed package install
     /// exits non-zero and fails the deployment — a half-converted image
     /// must never ship silently. "degraded" means the repo is in place and
@@ -94,7 +95,7 @@ namespace VMCreate
         public string CardTitle => "BlackArch Repositories & Tools";
         public string CardDescription => "Add the BlackArch repositories to the Arch base and install a curated subset of pentesting tools. Runs automatically for the BlackArch gallery image.";
         public string Label => "Install BlackArch tools (required)";
-        public string Tooltip => "Bootstraps the BlackArch repo via strap.sh, syncs package databases, and installs the blackarch-pentest group plus common tools. This is a required step for the BlackArch image.";
+        public string Tooltip => "Bootstraps the BlackArch repo via strap.sh, syncs package databases, and installs common tools (nmap, Metasploit, Burp Suite, nuclei and more). This is a required step for the BlackArch image.";
         public bool DefaultEnabled => true;
         public bool IsOptional => false;
 
