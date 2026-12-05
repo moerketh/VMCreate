@@ -49,6 +49,13 @@ namespace VMCreate.CLI.Progress
                     : $"[yellow]→[/] [bold]{Markup.Escape(phase)}[/]";
 
                 string detail = $"{pct}{speed}{uri}".Trim();
+                if (!string.IsNullOrEmpty(value.StepDetail))
+                {
+                    // A long-running step's own progress (e.g. the system
+                    // package update): name it, then what it is doing.
+                    string step = string.IsNullOrEmpty(value.StepName) ? string.Empty : $"{value.StepName}: ";
+                    detail = $"{pct} [grey]{Markup.Escape(step + value.StepDetail)}[/]".Trim();
+                }
 
                 _table.UpdateCell(_table.Rows.Count - 1, 0, status);
                 _table.UpdateCell(_table.Rows.Count - 1, 1, detail);

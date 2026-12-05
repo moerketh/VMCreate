@@ -87,6 +87,38 @@ namespace VMCreate.Tests.HyperV.VmCreation
         }
 
         [TestMethod]
+        public async Task RunLinuxPostBootAsync_ProgressReportingStep_ReportsDetailUnderItsName()
+        {
+            var step = new Mock<IProgressReportingStep>();
+            step.Setup(s => s.Name).Returns("Long Step");
+            step.Setup(s => s.Platform).Returns(StepPlatform.Linux);
+            step.Setup(s => s.Order).Returns(60);
+            step.Setup(s => s.IsApplicable(It.IsAny<GalleryItem>(), It.IsAny<VmCustomizations>())).Returns(true);
+            step.Setup(s => s.ExecuteAsync(It.IsAny<IGuestShell>(), It.IsAny<GalleryItem>(), It.IsAny<VmCustomizations>(),
+                    It.IsAny<ILogger>(), It.IsAny<IStepProgress>(), It.IsAny<CancellationToken>()))
+                .Callback((IGuestShell _, GalleryItem _, VmCustomizations _, ILogger _, IStepProgress p, CancellationToken _)
+                    => p.Report("Installing 1 of 2 packages", 150))
+                .Returns(Task.CompletedTask);
+
+            var service = new PostBootCustomizationService(new PostBootStepPlanner(new[] { step.Object }), _loggerMock.Object);
+
+            await service.RunLinuxPostBootAsync(
+                _shellMock.Object,
+                VmDeploymentPlan.FromSettings(new VmSettings { VMName = "TestVM" }),
+                new GalleryItem(),
+                new VmCustomizations(),
+                _progressMock.Object,
+                CancellationToken.None);
+
+            _progressMock.Verify(p => p.Report(It.Is<CreateVMProgressInfo>(r =>
+                r.Phase == VmDeploymentPhase.PostBoot && r.StepName == "Long Step"
+                && r.StepDetail == "Installing 1 of 2 packages" && r.ProgressPercentage == 100)),
+                Times.Once, "the detail carries the step's name; the percentage is clamped");
+            step.Verify(s => s.ExecuteAsync(It.IsAny<IGuestShell>(), It.IsAny<GalleryItem>(), It.IsAny<VmCustomizations>(),
+                It.IsAny<ILogger>(), It.IsAny<CancellationToken>()), Times.Never, "the progress overload runs instead");
+        }
+
+        [TestMethod]
         public async Task RunWindowsPostBootAsync_WaitsForShellReadyAfterEachStep()
         {
             var executed = new List<string>();

@@ -260,6 +260,26 @@ namespace VMCreate.Tests.GUI
                 "the presenter must invoke ReconcilePostBootSteps on post-boot step reports");
         }
 
+        [TestMethod]
+        public void Present_StepDetail_ShowsOnTheRunningStepsCard()
+        {
+            _presenter.Present(new CreateVMProgressInfo { Phase = VmDeploymentPhase.PostBoot });
+            _presenter.Present(new CreateVMProgressInfo { Phase = VmDeploymentPhase.PostBoot, StepName = "Update System Packages" });
+            string card = _presenter.ActiveSubStepId!;
+            Assert.IsNotNull(card);
+
+            _presenter.Present(new CreateVMProgressInfo
+            {
+                Phase = VmDeploymentPhase.PostBoot,
+                StepName = "Update System Packages",
+                StepDetail = "Installing 120 of 318 packages",
+                ProgressPercentage = 75,
+            });
+
+            Assert.AreEqual(card, _presenter.ActiveSubStepId, "a detail report keeps the same card active");
+            Assert.AreEqual((75, "Installing 120 of 318 packages"), _viewModel.Progress[card]);
+        }
+
         private sealed class FakeViewModel : IDeploymentProgressViewModel
         {
             public string VmName { get; set; } = "";

@@ -161,7 +161,7 @@ namespace VMCreate.HyperV.VmCreation
                     StepName = step.Name
                 });
 
-                await step.ExecuteAsync(shell, item, customizations, _logger, cancellationToken);
+                await ExecuteStepAsync(step, shell, item, customizations, progress, VmDeploymentPhase.PostBoot, cancellationToken);
 
                 completed++;
                 _logger.LogInformation("Completed Linux post-boot step: {StepName}", step.Name);
@@ -217,7 +217,7 @@ namespace VMCreate.HyperV.VmCreation
                 // fail the step: best-effort with swallowed errors.
                 await shell.ShowOnSplashAsync(step.Name, completed * 100 / Math.Max(total, 1), cancellationToken);
 
-                await step.ExecuteAsync(shell, item, customizations, _logger, cancellationToken);
+                await ExecuteStepAsync(step, shell, item, customizations, progress, VmDeploymentPhase.Customize, cancellationToken);
 
                 chrootCompleted.Add(step.Name);
                 completed++;
@@ -267,7 +267,7 @@ namespace VMCreate.HyperV.VmCreation
                     StepName = step.Name
                 });
 
-                await step.ExecuteAsync(shell, item, customizations, _logger, cancellationToken);
+                await ExecuteStepAsync(step, shell, item, customizations, progress, VmDeploymentPhase.PostBoot, cancellationToken);
 
                 try
                 {
@@ -283,6 +283,28 @@ namespace VMCreate.HyperV.VmCreation
             }
 
             progress.Report(CreateVMProgressInfo.ForProgress(VmDeploymentPhase.PostBoot, 100));
+        }
+
+        /// <summary>
+        /// Runs one step; an <see cref="IProgressReportingStep"/> also gets a
+        /// reporter that labels its progress with the step's name, so the
+        /// report lands on that step's card.
+        /// </summary>
+        private Task ExecuteStepAsync(
+            ICustomizationStep step,
+            IGuestShell shell,
+            GalleryItem item,
+            VmCustomizations customizations,
+            IProgress<CreateVMProgressInfo> progress,
+            VmDeploymentPhase phase,
+            CancellationToken cancellationToken)
+        {
+            if (step is IProgressReportingStep reporting)
+            {
+                return reporting.ExecuteAsync(shell, item, customizations, _logger,
+                    new StepProgressReporter(progress, step.Name, phase), cancellationToken);
+            }
+            return step.ExecuteAsync(shell, item, customizations, _logger, cancellationToken);
         }
     }
 }

@@ -8,6 +8,9 @@ namespace VMCreate.CLI.Progress
     /// Designed for consumption by automated test harnesses and CI pipelines.
     ///
     /// Schema: {"phase":"Download","percentage":42,"speed_mbps":12.3,"uri":"https://..."}
+    /// Customization steps add "step" (the step name) and, while a long step
+    /// reports its own progress, "detail":
+    /// {"phase":"PostBoot","percentage":35,"step":"Update System Packages","detail":"Installing 120 of 318 packages"}
     /// </summary>
     public class JsonProgressReporter : IProgress<CreateVMProgressInfo>
     {
@@ -30,6 +33,8 @@ namespace VMCreate.CLI.Progress
                 // DetectedGeneration is int? (1 = MBR/BIOS, 2 = UEFI/GPT, null = undetected);
                 // the NDJSON schema keeps it a string.
                 DetectedGeneration = value.DetectedGeneration?.ToString(),
+                Step = !string.IsNullOrEmpty(value.StepName) ? value.StepName : null,
+                Detail = !string.IsNullOrEmpty(value.StepDetail) ? value.StepDetail : null,
             };
 
             Console.WriteLine(JsonSerializer.Serialize(payload, _opts));
@@ -53,6 +58,8 @@ namespace VMCreate.CLI.Progress
             public string? Uri { get; set; }
             public string? DetectedGeneration { get; set; }
             public string? VmName { get; set; }
+            public string? Step { get; set; }
+            public string? Detail { get; set; }
         }
     }
 }

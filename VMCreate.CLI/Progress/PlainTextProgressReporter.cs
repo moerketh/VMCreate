@@ -10,6 +10,7 @@ namespace VMCreate.CLI.Progress
     public class PlainTextProgressReporter : IProgress<CreateVMProgressInfo>
     {
         private string _currentPhase = string.Empty;
+        private string? _lastDetail;
 
         public void Report(CreateVMProgressInfo value)
         {
@@ -21,7 +22,20 @@ namespace VMCreate.CLI.Progress
                 _currentPhase = phase;
                 Console.WriteLine($"[{phase}]");
             }
-            if (value.ProgressPercentage > 0)
+            if (!string.IsNullOrEmpty(value.StepDetail))
+            {
+                // A step's own progress arrives every few seconds; print a
+                // line only when the text changes.
+                string line = string.IsNullOrEmpty(value.StepName)
+                    ? value.StepDetail
+                    : $"{value.StepName}: {value.StepDetail}";
+                if (line != _lastDetail)
+                {
+                    _lastDetail = line;
+                    Console.WriteLine($"  {line}");
+                }
+            }
+            else if (value.ProgressPercentage > 0)
                 Console.WriteLine($"  {value.ProgressPercentage}%");
             else if (!string.IsNullOrEmpty(value.URI))
                 Console.WriteLine($"  {value.URI}");

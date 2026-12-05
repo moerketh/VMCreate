@@ -142,7 +142,8 @@ namespace VMCreate
             }
 
             // Post-boot sub-step by step name
-            if (ActivePhaseId == DeployPageViewModel.PhasePostBoot && !string.IsNullOrEmpty(info.StepName))
+            if (ActivePhaseId == DeployPageViewModel.PhasePostBoot && !string.IsNullOrEmpty(info.StepName)
+                && string.IsNullOrEmpty(info.StepDetail))
             {
                 // Reconcile the card list against the planner's current plan
                 // BEFORE mapping this report: the Auto RDP resolver (order
@@ -295,6 +296,8 @@ namespace VMCreate
             string? progressText = null;
             if (info.DownloadSpeed > 0)
                 progressText = $"{info.DownloadSpeed:F2} MB/s";
+            else if (!string.IsNullOrEmpty(info.StepDetail))
+                progressText = info.StepDetail;
             else if (!string.IsNullOrEmpty(info.StepName))
                 progressText = info.StepName;
             else if (!string.IsNullOrEmpty(info.URI))

@@ -76,6 +76,14 @@
         public string? StepName { get; init; }
 
         /// <summary>
+        /// What the step named by <see cref="StepName"/> is doing right now,
+        /// reported by an <see cref="IProgressReportingStep"/> (e.g.
+        /// "Installing 120 of 318 packages"). <see cref="ProgressPercentage"/>
+        /// is then the step's own progress.
+        /// </summary>
+        public string? StepDetail { get; init; }
+
+        /// <summary>
         /// Effective VM name for this deployment. Reported by the creator once the
         /// timestamped name is known so the UI can display it without mutating
         /// the original settings.
