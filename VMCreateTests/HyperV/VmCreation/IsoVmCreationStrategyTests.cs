@@ -23,6 +23,7 @@ namespace VMCreate.Tests.HyperV.VmCreation
         private Mock<IGuestShellFactory> _guestShellFactory = null!;
         private Mock<ISshKeyManager> _sshKeyManager = null!;
         private Mock<IPostBootCustomizationService> _postBootService = null!;
+        private Mock<IVmConsole> _vmConsole = null!;
         private IsoVmCreationStrategy _strategy = null!;
         private VmSettings _vmSettings = null!;
         private VmDeploymentPlan _plan = null!;
@@ -65,6 +66,10 @@ namespace VMCreate.Tests.HyperV.VmCreation
                     _logs.Add((inv.Arguments[2]?.ToString() ?? "") + (ex != null ? $" :: {ex.GetType().Name}: {ex.Message}" : ""));
                 }));
 
+            _vmConsole = new Mock<IVmConsole>();
+            // Enhanced Session reads as available unless a test says otherwise.
+            _vmConsole.Setup(c => c.GetEnhancedSessionStateAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((ushort?)2);
             _strategy = new IsoVmCreationStrategy(
                 _lifecycleManager.Object,
                 _diskManager.Object,
@@ -77,7 +82,12 @@ namespace VMCreate.Tests.HyperV.VmCreation
                 loggerMock.Object,
                 Mock.Of<IVmPathService>(s =>
                     s.DefaultVmPath == @"C:\Hyper-V" &&
-                    s.DefaultVhdxPath == _vhdxPath));
+                    s.DefaultVhdxPath == _vhdxPath),
+                _vmConsole.Object)
+            {
+                EnhancedSessionWait = TimeSpan.FromMilliseconds(200),
+                EnhancedSessionPoll = TimeSpan.FromMilliseconds(1),
+            };
 
             var shell = new Mock<IGuestShell>();
             shell.Setup(s => s.WaitForReadyAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
@@ -211,6 +221,8 @@ namespace VMCreate.Tests.HyperV.VmCreation
         private static GalleryItem CreateOmarchyItem() => new()
         {
             Name = "Omarchy",
+            // 4.5 installs unencrypted: no disk unlock at first boot.
+            Version = "4.5.0",
             IsWindows = false,
             LinuxDistro = LinuxDistro.Arch,
             InitialUsername = "omarchy",
@@ -437,6 +449,60 @@ namespace VMCreate.Tests.HyperV.VmCreation
             _bootManager.Verify(b => b.SetFirstBootToDvd(It.IsAny<VmDeploymentPlan>(), It.IsAny<CancellationToken>()), Times.Never);
             _bootManager.Verify(b => b.SetFirstBootToHardDrive(It.IsAny<VmDeploymentPlan>(), It.IsAny<CancellationToken>()), Times.Never);
             _guestShellFactory.Verify(f => f.Create(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [TestMethod]
+        public async Task CreateVMAsync_Omarchy_EnhancedSessionUnavailable_SavesAndResumesTheVm()
+        {
+            // No vsock hold in the live installer any more: vmms stopped
+            // looking at the installer's reboot, and a save + resume after the
+            // pipeline (RDP server listening) makes it look again.
+            _item = CreateOmarchyItem();
+            _vmConsole.SetupSequence(c => c.GetEnhancedSessionStateAsync(_plan.VmName, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((ushort?)6)
+                .ReturnsAsync((ushort?)6)
+                .ReturnsAsync((ushort?)2);
+
+            await ExecuteAsync();
+
+            _lifecycleManager.Verify(l => l.SaveAndResumeVMAsync(_plan.VmName, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [TestMethod]
+        public async Task CreateVMAsync_Omarchy_EnhancedSessionAlreadyAvailable_LeavesTheVmRunning()
+        {
+            _item = CreateOmarchyItem();
+
+            await ExecuteAsync();
+
+            _lifecycleManager.Verify(l => l.SaveAndResumeVMAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [TestMethod]
+        public async Task CreateVMAsync_Omarchy_SaveFails_DeployStillSucceeds()
+        {
+            _item = CreateOmarchyItem();
+            _vmConsole.Setup(c => c.GetEnhancedSessionStateAsync(_plan.VmName, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((ushort?)6);
+            _lifecycleManager.Setup(l => l.SaveAndResumeVMAsync(_plan.VmName, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new InvalidOperationException("Save-VM failed"));
+
+            VmCreationContext ctx = await ExecuteAsync();
+
+            Assert.IsTrue(ctx.GuestReady, "Enhanced Session is best-effort; the VM works without it");
+        }
+
+        [TestMethod]
+        public async Task CreateVMAsync_Omarchy_IntegrationServicesOff_DoesNotTouchEnhancedSession()
+        {
+            _item = CreateOmarchyItem();
+            _customizations = new VmCustomizations { EnableIntegrationServices = false };
+            _vmConsole.Setup(c => c.GetEnhancedSessionStateAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((ushort?)6);
+
+            await ExecuteAsync();
+
+            _lifecycleManager.Verify(l => l.SaveAndResumeVMAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         private async Task<VmCreationContext> ExecuteAsync()

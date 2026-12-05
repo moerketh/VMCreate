@@ -12,6 +12,14 @@ namespace VMCreate
         Task StartVM(VmDeploymentPlan plan, CancellationToken cancellationToken);
         Task<string[]> FindExistingVmsByBaseNameAsync(string baseName, CancellationToken cancellationToken);
         Task StopVMAsync(string vmName, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Saves the running VM and starts it again from the saved state: no
+        /// guest reboot. A restore makes vmms look for the Enhanced Session
+        /// listener (vsock:3389) again, which it stops doing after a guest
+        /// reset that happened with no listener.
+        /// </summary>
+        Task SaveAndResumeVMAsync(string vmName, CancellationToken cancellationToken);
         Task RemoveVMAsync(string vmName, CancellationToken cancellationToken);
 
         /// <summary>

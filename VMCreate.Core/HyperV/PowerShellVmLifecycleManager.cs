@@ -120,6 +120,19 @@ namespace VMCreate
             }
         }
 
+        public async Task SaveAndResumeVMAsync(string vmName, CancellationToken cancellationToken)
+        {
+            var save = await _executor.RunCommandAsync("Save-VM",
+                new System.Collections.Generic.Dictionary<string, object?> { ["Name"] = vmName }, cancellationToken);
+            if (save.HadErrors)
+                throw new InvalidOperationException($"Save-VM failed for VM '{vmName}': {save.ErrorSummary}");
+
+            var start = await _executor.RunCommandAsync("Start-VM",
+                new System.Collections.Generic.Dictionary<string, object?> { ["Name"] = vmName }, cancellationToken);
+            if (start.HadErrors)
+                throw new InvalidOperationException($"Start-VM failed for VM '{vmName}' after saving it: {start.ErrorSummary}");
+        }
+
         public async Task RemoveVMAsync(string vmName, CancellationToken cancellationToken)
         {
             var result = await _executor.RunCommandAsync("Remove-VM",

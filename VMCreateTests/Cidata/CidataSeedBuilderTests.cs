@@ -201,6 +201,73 @@ namespace VMCreate.Tests.Cidata
         }
 
         [TestMethod]
+        public void BuildUserConfigurationJson_Encrypted_PassesThe46InstallerPreflight()
+        {
+            // omarchy-iso verify_disk_encryption: LUKS, naming the partition to
+            // encrypt; the main (btrfs) partition's obj_id, as upstream writes it.
+            var options = CreateOptions();
+            options.EncryptDisk = true;
+            using var doc = JsonDocument.Parse(CidataSeedBuilder.BuildUserConfigurationJson(options));
+            var disk = doc.RootElement.GetProperty("disk_config");
+
+            var encryption = disk.GetProperty("disk_encryption");
+            Assert.AreEqual("luks", encryption.GetProperty("encryption_type").GetString());
+            string target = encryption.GetProperty("partitions")[0].GetString()!;
+            Assert.AreEqual("hunter2!", encryption.GetProperty("encryption_password").GetString());
+
+            JsonElement? main = null;
+            foreach (var part in disk.GetProperty("device_modifications")[0].GetProperty("partitions").EnumerateArray())
+                if (part.GetProperty("fs_type").GetString() == "btrfs") main = part;
+            Assert.AreEqual(main!.Value.GetProperty("obj_id").GetString(), target, "encrypts the root partition, not the ESP");
+        }
+
+        [TestMethod]
+        public void BuildUserConfigurationJson_Unencrypted_HasNoEncryptionBlock()
+        {
+            using var doc = JsonDocument.Parse(CidataSeedBuilder.BuildUserConfigurationJson(CreateOptions()));
+            Assert.IsFalse(doc.RootElement.GetProperty("disk_config").TryGetProperty("disk_encryption", out _),
+                "4.5 and older install unencrypted, as before");
+        }
+
+        [TestMethod]
+        public void BuildUserCredentialsJson_Encrypted_CarriesThePassphrase()
+        {
+            var options = CreateOptions();
+            options.EncryptDisk = true;
+            using var doc = JsonDocument.Parse(CidataSeedBuilder.BuildUserCredentialsJson(options, "$6$salt$hash"));
+
+            Assert.AreEqual("hunter2!", doc.RootElement.GetProperty("encryption_password").GetString(),
+                "archinstall reads the passphrase from user_credentials.json");
+            Assert.AreEqual("$6$salt$hash", doc.RootElement.GetProperty("root_enc_password").GetString());
+
+            using var plain = JsonDocument.Parse(CidataSeedBuilder.BuildUserCredentialsJson(CreateOptions(), "$6$salt$hash"));
+            Assert.IsFalse(plain.RootElement.TryGetProperty("encryption_password", out _));
+        }
+
+        [TestMethod]
+        public void BuildCredentials_Encrypted_EscapesThePassphrase()
+        {
+            var options = CreateOptions();
+            options.Password = "a\"b\\c";
+            options.EncryptDisk = true;
+            using var creds = JsonDocument.Parse(CidataSeedBuilder.BuildUserCredentialsJson(options, "$6$x$y"));
+            using var config = JsonDocument.Parse(CidataSeedBuilder.BuildUserConfigurationJson(options));
+            Assert.AreEqual(options.Password, creds.RootElement.GetProperty("encryption_password").GetString());
+            Assert.AreEqual(options.Password, config.RootElement.GetProperty("disk_config").GetProperty("disk_encryption").GetProperty("encryption_password").GetString());
+        }
+
+        [DataTestMethod]
+        [DataRow("4.5.0", false)]
+        [DataRow("4.0.6", false)]
+        [DataRow("4.6.0", true)]
+        [DataRow("4.6.0-rc3", true)]
+        [DataRow("5.0", true)]
+        [DataRow(null, true)]
+        [DataRow("weird", true)]
+        public void RequiresEncryption_From46(string? version, bool expected)
+            => Assert.AreEqual(expected, CidataSeedBuilder.RequiresEncryption(version));
+
+        [TestMethod]
         public void Build_Validation_RejectsMissingRequiredFields()
         {
             Assert.Throws<ArgumentException>(() =>
@@ -234,6 +301,20 @@ namespace VMCreate.Tests.Cidata
             StringAssert.Contains(userData, "users: []");
             StringAssert.Contains(userData, "preserve_hostname: true");
             StringAssert.Contains(userData, "ssh_deletekeys: false");
+        }
+
+        [TestMethod]
+        public void BuildNoCloudUserData_WithoutHold_HasNoListener()
+        {
+            // The hold made an open vmconnect offer Enhanced Session during
+            // the install; it is off by default now.
+            string userData = CidataSeedBuilder.BuildNoCloudUserData(holdEnhancedSessionPort: false);
+
+            Assert.IsTrue(userData.StartsWith("#cloud-config\n"));
+            Assert.IsFalse(userData.Contains("3389"));
+            Assert.IsFalse(userData.Contains("bootcmd"));
+            StringAssert.Contains(userData, "users: []");
+            Assert.IsFalse(new CidataSeedOptions().HoldEnhancedSessionPort, "off by default");
         }
 
         [TestMethod]

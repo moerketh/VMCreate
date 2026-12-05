@@ -19,7 +19,8 @@ ICONS_DIR="$HOME/.local/share/icons"
 mkdir -p "$APPS_DIR" "$ICONS_DIR"
 
 # Browser used for app-window web apps (Omarchy default is Chromium).
-BROWSER="$(command -v chromium || command -v chromium-browser || command -v google-chrome || command -v firefox || true)"
+# Omarchy up to 4.5 ships chromium; 4.6 ships Chrome as google-chrome-stable.
+BROWSER="$(command -v chromium || command -v chromium-browser || command -v google-chrome || command -v google-chrome-stable || command -v firefox || true)"
 GENERIC_ICON="utilities-terminal"
 
 write_desktop() {

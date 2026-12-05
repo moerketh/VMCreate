@@ -29,6 +29,7 @@ namespace VMCreate.HyperV.VmCreation
         private readonly IPostBootCustomizationService _postBootService;
         private readonly ILogger<IsoVmCreationStrategy> _logger;
         private readonly IVmPathService _pathService;
+        private readonly IVmConsole _vmConsole;
 
         public IsoVmCreationStrategy(
             IVmLifecycleManager lifecycleManager,
@@ -40,7 +41,8 @@ namespace VMCreate.HyperV.VmCreation
             ISshKeyManager sshKeyManager,
             IPostBootCustomizationService postBootService,
             ILogger<IsoVmCreationStrategy> logger,
-            IVmPathService pathService)
+            IVmPathService pathService,
+            IVmConsole vmConsole)
         {
             _lifecycleManager = lifecycleManager ?? throw new ArgumentNullException(nameof(lifecycleManager));
             _diskManager = diskManager ?? throw new ArgumentNullException(nameof(diskManager));
@@ -52,6 +54,7 @@ namespace VMCreate.HyperV.VmCreation
             _postBootService = postBootService ?? throw new ArgumentNullException(nameof(postBootService));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _pathService = pathService ?? throw new ArgumentNullException(nameof(pathService));
+            _vmConsole = vmConsole ?? throw new ArgumentNullException(nameof(vmConsole));
         }
 
         public bool CanHandle(GalleryItem item, DiskImageFormat actualFileType)
@@ -239,7 +242,7 @@ namespace VMCreate.HyperV.VmCreation
             return new CidataSeedOptions
             {
                 Username = item.InitialUsername ?? "omarchy",
-                Password = item.InitialPassword ?? "omarchy",
+                Password = SeedPassword(item),
                 Hostname = plan.VmName,
                 AuthorizedKeys = publicKey,
                 DiskSizeBytes = (long)plan.NewDriveSizeInGB * 1024 * 1024 * 1024,
@@ -251,6 +254,9 @@ namespace VMCreate.HyperV.VmCreation
                 StaticNetwork = customizations.HasStaticNetwork
                     ? StaticNetworkConfig.Create(customizations.StaticIp, customizations.StaticGateway, customizations.StaticDns, primaryMac)
                     : null,
+                // 4.6+ installers only install encrypted; the deploy password
+                // doubles as the disk passphrase (see UnlockOmarchyDiskAsync).
+                EncryptDisk = CidataSeedBuilder.RequiresEncryption(item.Version),
             };
         }
 
@@ -282,6 +288,16 @@ namespace VMCreate.HyperV.VmCreation
                     ? _guestShellFactory.CreateWithPinnedIp(ctx.Plan.VmName, privateKeyPath, username, ctx.Customizations.StaticIpHost!)
                     : _guestShellFactory.Create(ctx.Plan.VmName, privateKeyPath, username);
 
+                // Omarchy 4.6+ installs encrypted: the installed system's first
+                // boot stops at the disk unlock prompt, which no SSH wait gets
+                // past. The deploy password is the passphrase (see the seed).
+                if (CidataSeedBuilder.RequiresEncryption(ctx.GalleryItem.Version))
+                {
+                    var unlocker = new LuksConsoleUnlocker(_vmConsole, _logger);
+                    await unlocker.UnlockAfterInstallAsync(
+                        ctx.Plan.VmName, SeedPassword(ctx.GalleryItem), UnlockTimeout, ctx.CancellationToken);
+                }
+
                 const int maxAttempts = 4; // 4 × 10 min covers a full cold-mirror package download on a reasonably fast link
                 for (int attempt = 1; ; attempt++)
                 {
@@ -302,6 +318,9 @@ namespace VMCreate.HyperV.VmCreation
 
                 await _postBootService.RunLinuxPostBootAsync(
                     shell, ctx.Plan, ctx.GalleryItem, ctx.Customizations, ctx.Progress, ctx.CancellationToken);
+
+                if (ctx.Customizations.EnableIntegrationServices)
+                    await ArmEnhancedSessionAsync(ctx.Plan.VmName, ctx.CancellationToken);
             }
             finally
             {
@@ -323,6 +342,61 @@ namespace VMCreate.HyperV.VmCreation
                 }
             }
         }
+
+        /// <summary>
+        /// Makes Hyper-V notice the RDP server the pipeline just installed.
+        /// The seed no longer holds vsock:3389 in the live installer (that made
+        /// an open vmconnect offer Enhanced Session during the install), so
+        /// vmms saw no listener before the installer's reboot and stopped
+        /// looking. A save and resume makes it look again; the guest does not
+        /// reboot, so the disk needs no unlock. Best-effort: a VM without
+        /// Enhanced Session still works through the basic console.
+        /// </summary>
+        private async Task ArmEnhancedSessionAsync(string vmName, CancellationToken ct)
+        {
+            try
+            {
+                if (await _vmConsole.GetEnhancedSessionStateAsync(vmName, ct) == EnhancedSessionAvailable)
+                    return;
+
+                _logger.LogInformation("Saving and resuming VM {VMName} so Hyper-V detects its RDP server for Enhanced Session", vmName);
+                await _lifecycleManager.SaveAndResumeVMAsync(vmName, ct);
+
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                ushort? state = null;
+                while (clock.Elapsed < EnhancedSessionWait)
+                {
+                    state = await _vmConsole.GetEnhancedSessionStateAsync(vmName, ct);
+                    if (state == EnhancedSessionAvailable)
+                    {
+                        _logger.LogInformation("Enhanced Session available on VM {VMName} after {Seconds:F0}s", vmName, clock.Elapsed.TotalSeconds);
+                        return;
+                    }
+                    await Task.Delay(EnhancedSessionPoll, ct);
+                }
+                _logger.LogWarning(
+                    "Enhanced Session not available on VM {VMName} after resuming it (EnhancedSessionModeState {State}); vmconnect falls back to the basic console",
+                    vmName, state);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Could not arm Enhanced Session on VM {VMName}", vmName);
+            }
+        }
+
+        private const ushort EnhancedSessionAvailable = 2;
+        internal TimeSpan EnhancedSessionWait { get; init; } = TimeSpan.FromSeconds(60);
+        internal TimeSpan EnhancedSessionPoll { get; init; } = TimeSpan.FromSeconds(2);
+
+        /// <summary>
+        /// How long the unlocker waits for the installer's reboot. The 4.6 ISO
+        /// installs offline in under a minute; online installs downloading
+        /// every package take far longer, as the SSH wait below allows.
+        /// </summary>
+        private static readonly TimeSpan UnlockTimeout = TimeSpan.FromMinutes(45);
+
+        /// <summary>The deploy password: the user's, sudo's and the disk's (4.6+).</summary>
+        private static string SeedPassword(GalleryItem item) => item.InitialPassword ?? "omarchy";
 
         private async Task RunWindowsPostBootAsync(VmCreationContext ctx)
         {

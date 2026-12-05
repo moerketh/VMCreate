@@ -91,5 +91,21 @@ namespace VMCreate.Tests.HyperV.Steps
             var script = LoadScript();
             StringAssert.Contains(script, "command -v gdm3 || command -v gdm;");
         }
+
+        [TestMethod]
+        public void Script_NoX11Session_IsWayland()
+        {
+            // Omarchy 4.6 replaced SDDM with greetd, which names no session
+            // type: with no X11 session installed the verdict stayed x11, and
+            // Auto chose xrdp, which Arch does not even package.
+            var script = LoadScript();
+            int section = script.IndexOf("# -- 3b. Wayland only", StringComparison.Ordinal);
+            int hyprland = script.IndexOf("# -- 7.", StringComparison.Ordinal);
+            Assert.IsTrue(section >= 0 && hyprland > section, "the Wayland-only rule must run before the Hyprland check");
+
+            string body = script[section..script.IndexOf("# -- 4.", section, StringComparison.Ordinal)];
+            StringAssert.Contains(body, "/usr/share/xsessions/*.desktop");
+            StringAssert.Contains(body, "verdict=\"wayland\"");
+        }
     }
 }

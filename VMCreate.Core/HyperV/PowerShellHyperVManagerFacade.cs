@@ -47,6 +47,9 @@ namespace VMCreate
         public Task StopVMAsync(string vmName, CancellationToken cancellationToken)
             => _lifecycle.StopVMAsync(vmName, cancellationToken);
 
+        public Task SaveAndResumeVMAsync(string vmName, CancellationToken cancellationToken)
+            => _lifecycle.SaveAndResumeVMAsync(vmName, cancellationToken);
+
         public Task RemoveVMAsync(string vmName, CancellationToken cancellationToken)
             => _lifecycle.RemoveVMAsync(vmName, cancellationToken);
 

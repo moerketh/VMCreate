@@ -89,6 +89,7 @@ namespace VMCreate
             services.AddTransient<IKvpSender, KvpHostToGuest>();
             services.AddTransient<IKvpMaintenance, KvpHostToGuest>();
             services.AddTransient<IKvpHeartbeatGate, KvpHeartbeatGate>();
+            services.AddSingleton<IVmConsole, WmiVmConsole>();
             services.AddTransient<IVmShutdownWatcher, KvpBase>();
             services.AddTransient<IGuestDiagnosticsCollector, GuestDiagnosticsCollector>();
             services.AddTransient<IGuestShellFactory, GuestShellFactory>();

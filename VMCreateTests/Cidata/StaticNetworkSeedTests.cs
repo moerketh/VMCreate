@@ -145,25 +145,38 @@ namespace VMCreate.Tests.Cidata
         }
 
         [TestMethod]
-        public void CidataSeed_NetworkConfigWithoutNoCloudPair_Throws()
+        public void CidataSeed_StaticNetworkWithoutTheVsockHold_StillCarriesTheNoCloudPair()
         {
             // network-config only reaches cloud-init through the meta-data +
-            // user-data NoCloud pair; silently shipping it without them
-            // would strand the static guest on DHCP.
+            // user-data NoCloud pair; without them the static guest would be
+            // stranded on DHCP. The pair no longer depends on the vsock hold,
+            // which is off by default.
             var options = new CidataSeedOptions
             {
                 Username = "omarchy",
                 Password = "hunter2!",
                 Hostname = "target",
                 DiskSizeBytes = 150L * 1024 * 1024 * 1024,
-                HoldEnhancedSessionPort = false,
                 StaticNetwork = Static,
             };
+            Assert.IsFalse(options.HoldEnhancedSessionPort);
 
-            Assert.Throws<InvalidOperationException>(() =>
-                CidataSeedBuilder.BuildCidataIso(
-                    Path.Combine(Path.GetTempPath(), "vmcreate-never-" + Guid.NewGuid().ToString("N") + ".iso"),
-                    options, NullLogger.Instance));
+            if (!TryBuildCidataIso(options, out string isoPath, out string? failure))
+            {
+                Assert.Inconclusive($"IMAPI2 unavailable: {failure}");
+                return;
+            }
+            try
+            {
+                Assert.IsTrue(IsoContains(isoPath, "meta-data", Encoding.BigEndianUnicode));
+                Assert.IsTrue(IsoContains(isoPath, "user-data", Encoding.BigEndianUnicode));
+                Assert.IsTrue(IsoContainsAscii(isoPath, "preserve_hostname: true"));
+                Assert.IsFalse(IsoContainsAscii(isoPath, "vmcreate-esm-hold"), "no vsock:3389 listener in the live installer");
+            }
+            finally
+            {
+                try { File.Delete(isoPath); } catch { /* best effort */ }
+            }
         }
 
         [TestMethod]

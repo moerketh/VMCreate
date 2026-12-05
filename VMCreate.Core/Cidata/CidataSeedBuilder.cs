@@ -58,13 +58,18 @@ public class CidataSeedOptions
     public string OmarchyRuntimePackage { get; set; } = "omarchy";
 
     /// <summary>
-    /// Adds NoCloud <c>meta-data</c>/<c>user-data</c> that make the live installer
-    /// listen on vsock:3389 until it reboots. Hyper-V only marks Enhanced Session
-    /// available after it sees a listener there, and it stops looking once the
-    /// guest resets without one — which the installer's reboot does, long
-    /// before any RDP server is installed. Once marked available it stays so.
+    /// Makes the live installer listen on vsock:3389 until it reboots. Hyper-V
+    /// only marks Enhanced Session available after it sees a listener there,
+    /// and it stops looking once the guest resets without one, which the
+    /// installer's reboot does long before any RDP server is installed.
+    /// <para>
+    /// Off by default: marking Enhanced Session available during the install
+    /// makes an open vmconnect offer its connect dialog while nothing serves
+    /// RDP yet. The deploy instead saves and resumes the VM once the RDP
+    /// server listens, which makes vmms look again (IsoVmCreationStrategy).
+    /// </para>
     /// </summary>
-    public bool HoldEnhancedSessionPort { get; set; } = true;
+    public bool HoldEnhancedSessionPort { get; set; }
 
     /// <summary>
     /// Optional static addressing. When <see cref="StaticNetworkConfig.StaticIp"/>
@@ -75,6 +80,14 @@ public class CidataSeedOptions
     /// without any post-boot patching.
     /// </summary>
     public StaticNetworkConfig? StaticNetwork { get; set; }
+
+    /// <summary>
+    /// Encrypts the root partition with LUKS, using <see cref="Password"/> as
+    /// the passphrase. Required from Omarchy 4.6, whose installer has no
+    /// unencrypted path and refuses a seed without it; 4.5 and older install
+    /// unencrypted. The installed system then asks for the passphrase at boot.
+    /// </summary>
+    public bool EncryptDisk { get; set; }
 }
 
 /// <summary>
@@ -102,6 +115,20 @@ public static class CidataSeedBuilder
     /// packages on top of the base system, comfortably exceeding 20 GB.
     /// </summary>
     public const long MinimumDiskSizeBytes = 20L * 1024 * 1024 * 1024;
+
+    /// <summary>First Omarchy release whose installer encrypts every install.</summary>
+    public static readonly Version FirstEncryptedRelease = new(4, 6);
+
+    /// <summary>
+    /// True when the Omarchy version (as the gallery reports it, e.g. "4.5.0"
+    /// or "4.6.0-rc3") installs only encrypted. An unparsable version counts
+    /// as current, which since 4.6 means encrypted.
+    /// </summary>
+    public static bool RequiresEncryption(string? omarchyVersion)
+    {
+        string core = (omarchyVersion ?? "").Split('-', '+')[0].Trim();
+        return !Version.TryParse(core, out var version) || version >= FirstEncryptedRelease;
+    }
 
     /// <summary>
     /// Computes the partition layout the upstream configurator derives from the disk
@@ -217,7 +244,7 @@ public static class CidataSeedBuilder
                         ],
                         "wipe": true
                     }
-                ]
+                ]{{DiskEncryptionBlock(options)}}
             },
             "hostname": "{{JsonEscape(options.Hostname)}}",
             "kernels": [ "{{JsonEscape(options.Kernel)}}" ],
@@ -263,6 +290,28 @@ public static class CidataSeedBuilder
     }
 
     /// <summary>
+    /// The 4.6 configurator's <c>disk_encryption</c> block: LUKS on the main
+    /// partition (by its obj_id). The installer's preflight wants it here and
+    /// the passphrase in <c>user_credentials.json</c>; like upstream, both
+    /// carry it.
+    /// </summary>
+    private static string DiskEncryptionBlock(CidataSeedOptions options)
+    {
+        if (!options.EncryptDisk)
+            return "";
+
+        return ",\n" + $$"""
+                "disk_encryption": {
+                    "encryption_type": "luks",
+                    "lvm_volumes": [],
+                    "iter_time": 2000,
+                    "partitions": [ "8c2c2b92-1070-455d-b76a-56263bab24aa" ],
+                    "encryption_password": "{{JsonEscape(options.Password)}}"
+                }
+        """;
+    }
+
+    /// <summary>
     /// Renders <c>user_credentials.json</c>: the same SHA-512 crypt hash for root and
     /// the sudo-enabled login user, exactly as the upstream configurator writes it
     /// for non-encrypted installs.
@@ -274,8 +323,15 @@ public static class CidataSeedBuilder
         string hash = JsonEscape(passwordHash);
         string username = JsonEscape(options.Username);
 
+        string encryption = options.EncryptDisk
+            ? $$"""
+
+                "encryption_password": "{{JsonEscape(options.Password)}}",
+            """
+            : "";
+
         return $$"""
-        {
+        {{{encryption}}
             "root_enc_password": "{{hash}}",
             "users": [
                 {
@@ -306,23 +362,28 @@ public static class CidataSeedBuilder
     /// default user, hostname or host-key changes in the live session. Nothing
     /// here reaches the installed system.
     /// </summary>
-    public static string BuildNoCloudUserData()
+    public static string BuildNoCloudUserData(bool holdEnhancedSessionPort = true)
     {
-        return """
+        string userData = """
             #cloud-config
-            # VMCreate: live installer only. Hold vsock:3389 until the installer
-            # reboots so Hyper-V marks Enhanced Session available (see
-            # CidataSeedOptions.HoldEnhancedSessionPort).
+            # VMCreate: live installer only (see CidataSeedOptions).
             users: []
             preserve_hostname: true
             manage_etc_hosts: false
             ssh_deletekeys: false
             ssh_genkeytypes: []
-            bootcmd:
-              - [sh, -c, "modprobe hv_sock || true"]
-              - [systemd-run, --unit=vmcreate-esm-hold, --collect, python3, -c, "import socket as S\ns=S.socket(S.AF_VSOCK,S.SOCK_STREAM)\ns.bind((S.VMADDR_CID_ANY,3389))\ns.listen(8)\nwhile True: s.accept()[0].close()"]
 
-            """.Replace("\r\n", "\n");
+            """;
+        if (holdEnhancedSessionPort)
+        {
+            userData += """
+                bootcmd:
+                  - [sh, -c, "modprobe hv_sock || true"]
+                  - [systemd-run, --unit=vmcreate-esm-hold, --collect, python3, -c, "import socket as S\ns=S.socket(S.AF_VSOCK,S.SOCK_STREAM)\ns.bind((S.VMADDR_CID_ANY,3389))\ns.listen(8)\nwhile True: s.accept()[0].close()"]
+
+                """;
+        }
+        return userData.Replace("\r\n", "\n");
     }
 
     /// <summary>
@@ -346,7 +407,8 @@ public static class CidataSeedBuilder
                 BuildUserCredentialsJson(options));
 
             // echo semantics: value + trailing newline.
-            File.WriteAllText(Path.Combine(stagingDir, "user_encrypt_installation.txt"), "false\n");
+            // Read by 4.5 and older; 4.6 decides from disk_encryption instead.
+            File.WriteAllText(Path.Combine(stagingDir, "user_encrypt_installation.txt"), options.EncryptDisk ? "true\n" : "false\n");
 
             if (!string.IsNullOrWhiteSpace(options.FullName))
                 File.WriteAllText(Path.Combine(stagingDir, "user_full_name.txt"), options.FullName + "\n");
@@ -361,23 +423,21 @@ public static class CidataSeedBuilder
                 File.WriteAllText(Path.Combine(stagingDir, "authorized_keys"), keys);
             }
 
-            if (options.HoldEnhancedSessionPort)
+            // cloud-init only reads the seed as a NoCloud datasource with the
+            // meta-data + user-data pair, which the vsock hold and the static
+            // network-config both need.
+            bool staticNetwork = NoCloudNetworkConfig.IsRequested(options.StaticNetwork);
+            if (options.HoldEnhancedSessionPort || staticNetwork)
             {
                 File.WriteAllText(Path.Combine(stagingDir, "meta-data"), BuildNoCloudMetaData(options));
-                File.WriteAllText(Path.Combine(stagingDir, "user-data"), BuildNoCloudUserData());
+                File.WriteAllText(Path.Combine(stagingDir, "user-data"), BuildNoCloudUserData(options.HoldEnhancedSessionPort));
             }
 
-            if (NoCloudNetworkConfig.IsRequested(options.StaticNetwork))
+            if (staticNetwork)
             {
                 // Static addressing for the live session's eth0; the
                 // installer copies it into the installed system (see
-                // CidataSeedOptions.StaticNetwork). Requires meta-data +
-                // user-data to be present: cloud-init only treats the drive
-                // as a NoCloud datasource with that pair.
-                if (!options.HoldEnhancedSessionPort)
-                    throw new InvalidOperationException(
-                        "Static network configuration requires the NoCloud meta-data/user-data pair on the seed.");
-
+                // CidataSeedOptions.StaticNetwork).
                 File.WriteAllText(
                     Path.Combine(stagingDir, "network-config"),
                     NoCloudNetworkConfig.Render(options.StaticNetwork!));

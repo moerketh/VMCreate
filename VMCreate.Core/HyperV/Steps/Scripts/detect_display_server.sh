@@ -116,6 +116,23 @@ if [ "$verdict" = "x11" ] && command -v sddm >/dev/null 2>&1; then
     fi
 fi
 
+# -- 3b. Wayland only ---------------------------------------------------------
+# No X11 session installed at all: whatever starts the desktop (greetd on
+# Omarchy 4.6, which replaced SDDM; a compositor launched from a tty) can
+# only start a Wayland one.
+if [ "$verdict" = "x11" ]; then
+    have_x11=0
+    for f in /usr/share/xsessions/*.desktop; do
+        [ -f "$f" ] || continue
+        have_x11=1
+        break
+    done
+    if [ "$have_x11" = "0" ]; then
+        verdict="wayland"
+        echo "No /usr/share/xsessions/*.desktop found - Wayland-only desktop."
+    fi
+fi
+
 # -- 4. GNOME special case ----------------------------------------------------
 # gnome-session is desktop-server-agnostic; GDM decides the display server,
 # and modern GNOME defaults to Wayland unless WaylandEnable=false opts out.
@@ -184,7 +201,8 @@ fi
 # -- 7. Is the Wayland default Hyprland? (wayrdp's wlroots backend) ----------
 # AutoRdpBackendResolveStep prefers wayrdp over Lamco on Omarchy images.
 # Hyprland counts when no Plasma or GNOME default was found above, a
-# Wayland session starts Hyprland (Omarchy pins its uwsm session in SDDM),
+# Wayland session starts Hyprland (Omarchy pins its uwsm session in SDDM up
+# to 4.5; 4.6 logs in through greetd with no X11 session, see 3b),
 # and the compositor is installed. The version is informational: the
 # package may be a -git variant that `pacman -Q hyprland` does not name.
 if [ "$verdict" = "wayland" ] && [ -z "${kwin_ver:-}" ] && [ -z "${gnome_ver:-}" ] \
