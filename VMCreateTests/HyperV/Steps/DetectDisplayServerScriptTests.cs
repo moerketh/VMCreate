@@ -82,5 +82,14 @@ namespace VMCreate.Tests.HyperV.Steps
             Assert.IsTrue(sddm >= 0 && gdm > sddm,
                 "SDDM handling must precede the GDM special case");
         }
+
+        [TestMethod]
+        public void Script_GdmCase_FindsArchGdm()
+        {
+            // Debian names the binary gdm3, Arch gdm. Checking only gdm3 left
+            // BlackArch GNOME at x11, and Auto chose Lamco instead of wayrdp.
+            var script = LoadScript();
+            StringAssert.Contains(script, "command -v gdm3 || command -v gdm;");
+        }
     }
 }

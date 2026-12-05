@@ -119,7 +119,8 @@ fi
 # -- 4. GNOME special case ----------------------------------------------------
 # gnome-session is desktop-server-agnostic; GDM decides the display server,
 # and modern GNOME defaults to Wayland unless WaylandEnable=false opts out.
-if [ "$verdict" = "x11" ] && command -v gdm3 >/dev/null 2>&1; then
+# Debian names the binary gdm3, Arch gdm.
+if [ "$verdict" = "x11" ] && { command -v gdm3 || command -v gdm; } >/dev/null 2>&1; then
     if ! grep -qE '^[[:space:]]*WaylandEnable[[:space:]]*=[[:space:]]*false' \
             /etc/gdm3/custom.conf /etc/gdm/custom.conf 2>/dev/null; then
         verdict="wayland"
