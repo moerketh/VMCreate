@@ -21,9 +21,12 @@ namespace VMCreate.Gallery
     /// 404 halfway through a deployment.
     /// </para>
     /// </summary>
-    internal sealed record OmarchyRelease(string Version, string IsoUri)
+    internal sealed record OmarchyRelease(string Version, string IsoUri, DateTimeOffset? PublishedAt = null)
     {
         internal const string LatestReleaseUrl = "https://api.github.com/repos/omacom/omarchy/releases/latest";
+
+        /// <summary>Newest first; pre-releases and drafts included.</summary>
+        internal const string ReleasesUrl = "https://api.github.com/repos/omacom/omarchy/releases?per_page=20";
         internal const string IsoBaseUrl = "https://iso.omarchy.org/";
 
         /// <summary>The GNU-format sha256 sidecar that sits next to every ISO.</summary>
@@ -51,18 +54,94 @@ namespace VMCreate.Gallery
 
             // Tag is "v4.5.0"; the ISO name carries the version without the "v".
             string bareVersion = tag.TrimStart('v', 'V');
-            var candidates = CandidateIsoUris(bareVersion);
+            var published = PublishedAtOf(doc.RootElement);
 
-            foreach (string uri in candidates)
-            {
-                if (await ExistsAsync(client, uri, cancellationToken))
-                    return new OmarchyRelease(bareVersion, uri);
-            }
+            string? confirmed = await FirstExistingIsoAsync(client, bareVersion, cancellationToken);
 
             // Nothing confirmed: the mirror may be unreachable right now, which
             // must not hide the item. Use the current naming; the download step
             // reports a clear 404 if it really is missing.
-            return new OmarchyRelease(bareVersion, candidates[0]);
+            return new OmarchyRelease(bareVersion, confirmed ?? CandidateIsoUris(bareVersion)[0], published);
+        }
+
+        /// <summary>
+        /// The newest GitHub pre-release (e.g. <c>v4.6.0-rc3</c>) when it is
+        /// newer than <paramref name="stable"/> and its ISO is on the mirror;
+        /// otherwise null. Best-effort, like Kali's weekly build: a failure
+        /// here only hides the pre-release choice.
+        /// </summary>
+        public static async Task<OmarchyRelease?> TryResolvePrereleaseAsync(
+            HttpClient client, OmarchyRelease stable, CancellationToken cancellationToken)
+        {
+            try
+            {
+                using var response = await client.GetAsync(ReleasesUrl, cancellationToken);
+                if (!response.IsSuccessStatusCode)
+                    return null;
+
+                using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+                var candidate = PickPrerelease(doc.RootElement, stable);
+                if (candidate == null)
+                    return null;
+
+                // Unlike the stable release, an unconfirmed pre-release ISO is
+                // not offered: a release candidate that never got an ISO would
+                // otherwise sit in the switcher as a guaranteed 404.
+                string? iso = await FirstExistingIsoAsync(client, candidate.Value.Version, cancellationToken);
+                return iso == null ? null : new OmarchyRelease(candidate.Value.Version, iso, candidate.Value.PublishedAt);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException
+                                       || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// From a GitHub releases array (newest first), the first non-draft
+        /// pre-release published after <paramref name="stable"/>. Once a stable
+        /// release ships, its own release candidates are older and drop out.
+        /// </summary>
+        internal static (string Version, DateTimeOffset? PublishedAt)? PickPrerelease(JsonElement releases, OmarchyRelease stable)
+        {
+            if (releases.ValueKind != JsonValueKind.Array)
+                return null;
+
+            foreach (var release in releases.EnumerateArray())
+            {
+                bool prerelease = release.TryGetProperty("prerelease", out var pre) && pre.ValueKind == JsonValueKind.True;
+                bool draft = release.TryGetProperty("draft", out var dr) && dr.ValueKind == JsonValueKind.True;
+                if (!prerelease || draft)
+                    continue;
+
+                string tag = release.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
+                if (string.IsNullOrWhiteSpace(tag))
+                    continue;
+
+                var published = PublishedAtOf(release);
+                if (stable.PublishedAt is { } stableAt && published is { } preAt && preAt <= stableAt)
+                    return null;
+
+                return (tag.TrimStart('v', 'V'), published);
+            }
+            return null;
+        }
+
+        private static DateTimeOffset? PublishedAtOf(JsonElement release)
+            => release.TryGetProperty("published_at", out var p) && p.ValueKind == JsonValueKind.String
+               && DateTimeOffset.TryParse(p.GetString(), System.Globalization.CultureInfo.InvariantCulture,
+                      System.Globalization.DateTimeStyles.AssumeUniversal, out var at)
+                ? at
+                : null;
+
+        private static async Task<string?> FirstExistingIsoAsync(HttpClient client, string bareVersion, CancellationToken cancellationToken)
+        {
+            foreach (string uri in CandidateIsoUris(bareVersion))
+            {
+                if (await ExistsAsync(client, uri, cancellationToken))
+                    return uri;
+            }
+            return null;
         }
 
         private static async Task<bool> ExistsAsync(HttpClient client, string uri, CancellationToken cancellationToken)

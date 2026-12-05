@@ -177,15 +177,22 @@
                 <StackPanel>
                     <TextBlock Text="VM Specifications" FontSize="13" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}" Margin="0,0,0,6"/>
-                    <ItemsControl ItemsSource="{Binding SummaryRows}">
+                    <!-- The label column sizes to the longest label across all
+                         rows (SharedSizeGroup): a fixed width let "Nested
+                         virtualization:" run into its value. -->
+                    <ItemsControl ItemsSource="{Binding SummaryRows}" Grid.IsSharedSizeScope="True">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <StackPanel Orientation="Horizontal" Margin="0,1">
-                                    <TextBlock Text="{Binding Label, StringFormat='{}{0}:'}" FontSize="12" Width="105"
+                                <Grid Margin="0,1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" SharedSizeGroup="SummaryLabel"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Label, StringFormat='{}{0}:'}" FontSize="12" Margin="0,0,8,0"
                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                    <TextBlock Text="{Binding Value}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                    <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" TextTrimming="CharacterEllipsis"
                                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                                </StackPanel>
+                                </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>

@@ -16,6 +16,12 @@ namespace VMCreate.Gallery
     /// a NoCloud-style seed ISO labeled <c>cidata</c> drives the installer's
     /// autoinstall mode — no interactive prompts, and the installer itself
     /// enables sshd for the created user.
+    /// <para>
+    /// The latest stable release is the default. When GitHub has a newer
+    /// pre-release (a release candidate) with an ISO on the mirror, it is
+    /// offered as a second release, so upcoming versions can be test-deployed
+    /// before they ship.
+    /// </para>
     /// </summary>
     public class Omarchy : IGalleryLoader
     {
@@ -38,12 +44,15 @@ namespace VMCreate.Gallery
 
             var release = await OmarchyRelease.ResolveLatestAsync(client, cancellationToken);
             string bareVersion = release.Version;
+            var prerelease = await OmarchyRelease.TryResolvePrereleaseAsync(client, release, cancellationToken);
 
             return new List<GalleryItem>
             {
                 new()
                 {
-                    Name = $"Omarchy {bareVersion}",
+                    // One item with a release switcher, like Kali; the version
+                    // shows in the switcher and the Version field.
+                    Name = "Omarchy",
                     Publisher = Publisher,
                     Description = "Omarchy — Arch Linux with the Hyprland Wayland desktop, installed fully unattended via the native cidata seed ISO. The installer creates the user below with sudo and enables SSH.",
                     SymbolUri = SymbolUrl,
@@ -68,8 +77,48 @@ namespace VMCreate.Gallery
                     // this tag.
                     Tags = new List<string> { "omarchy" },
                     IsRecommended = false,
+                    LastUpdated = FormatDate(release.PublishedAt),
+                    ReleaseVariants = BuildVariants(release, prerelease),
                 },
             };
         }
+
+        internal static List<ReleaseVariant> BuildVariants(OmarchyRelease stable, OmarchyRelease? prerelease)
+        {
+            var variants = new List<ReleaseVariant>
+            {
+                new()
+                {
+                    Id = "stable",
+                    DisplayName = $"Stable ({stable.Version})",
+                    Description = "The latest Omarchy release.",
+                    DiskUri = stable.IsoUri,
+                    ChecksumUri = stable.ChecksumUri,
+                    Version = stable.Version,
+                    LastUpdated = FormatDate(stable.PublishedAt),
+                    IsDefault = true,
+                },
+            };
+
+            if (prerelease != null)
+            {
+                variants.Add(new ReleaseVariant
+                {
+                    Id = "prerelease",
+                    DisplayName = $"Pre-release ({prerelease.Version})",
+                    Description = "Release candidate from GitHub, for testing that the next Omarchy still deploys. Expect rough edges.",
+                    DiskUri = prerelease.IsoUri,
+                    ChecksumUri = prerelease.ChecksumUri,
+                    Version = prerelease.Version,
+                    LastUpdated = FormatDate(prerelease.PublishedAt),
+                    IsDefault = false,
+                });
+            }
+
+            return variants;
+        }
+
+        private static string? FormatDate(DateTimeOffset? at)
+            => at?.LocalDateTime.ToLongDateString();
     }
 }

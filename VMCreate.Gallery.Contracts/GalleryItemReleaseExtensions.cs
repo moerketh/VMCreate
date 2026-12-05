@@ -95,6 +95,12 @@ namespace VMCreate
                 SecureBootTemplate = item.SecureBootTemplate,
                 Tags = item.Tags,
                 IsWindows = item.IsWindows,
+                // Both pick a strategy or gallery visibility: Omarchy's
+                // unattended cidata path and the RAM-boot strategy. Not
+                // RuntimeChecksum: it digests the item's own download, not
+                // the variant's.
+                IsDiskless = item.IsDiskless,
+                HasUnattendedInstallPath = item.HasUnattendedInstallPath,
                 // A variant may download from a filename whose extension does
                 // not reveal the disk format (e.g. Rocky's .vhdfixed.xz
                 // latest-aliases) — the loader's declared override must

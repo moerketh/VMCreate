@@ -202,18 +202,57 @@ namespace VMCreate.Tests.HyperV.Steps
         public async Task RemoveStep_Execute_RemovesDropIn_UsingTheDropInsOwnSudo()
         {
             var step = new RemovePasswordlessSudoStep();
-            string? command = null;
+            var commands = new List<string>();
             _shell.Setup(s => s.RunCommandAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                  .Callback<string, CancellationToken>((cmd, _) => command = cmd)
+                  .Callback<string, CancellationToken>((cmd, _) => commands.Add(cmd))
                   .ReturnsAsync("REMOVED");
 
             await step.ExecuteAsync(_shell.Object, TaggedItem(), new VmCustomizations(), _logger.Object, CancellationToken.None);
 
-            Assert.IsNotNull(command);
+            string command = commands[0];
             StringAssert.StartsWith(command, "sudo -n rm -f", "non-interactive sudo — authorized by the drop-in itself or the stock NOPASSWD cloud image");
             StringAssert.Contains(command, EnablePasswordlessSudoStep.DropInPath);
             _shell.Verify(s => s.RunCommandWithStdinAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never,
                 "teardown never needs the password");
+        }
+
+        [TestMethod]
+        public async Task RemoveStep_Execute_RefreshesTheOmarchyBar_AfterRemoving()
+        {
+            // The bar's warning is checked only at shell start (order 239,
+            // drop-in still present) and on request; without the refresh it
+            // stayed red after the drop-in was gone.
+            var step = new RemovePasswordlessSudoStep();
+            var commands = new List<string>();
+            _shell.Setup(s => s.RunCommandAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                  .Callback<string, CancellationToken>((cmd, _) => commands.Add(cmd))
+                  .ReturnsAsync((string cmd, CancellationToken _) => cmd.Contains("rm -f") ? "REMOVED" : "REFRESHED");
+
+            await step.ExecuteAsync(_shell.Object, TaggedItem(), new VmCustomizations(), _logger.Object, CancellationToken.None);
+
+            Assert.AreEqual(2, commands.Count);
+            Assert.AreEqual(RemovePasswordlessSudoStep.RefreshIndicatorsCommand, commands[1]);
+            StringAssert.Contains(commands[1], "omarchy-shell omarchy.indicators refresh");
+            // 4.6: ssh sessions lack OMARCHY_PATH, and -q hid the failed call.
+            StringAssert.Contains(commands[1], "/usr/share/omarchy");
+            StringAssert.Contains(commands[1], "export OMARCHY_PATH=");
+            Assert.IsFalse(commands[1].Contains("omarchy-shell -q"), "-q reports success even when the call fails");
+            StringAssert.Contains(commands[1], "XDG_RUNTIME_DIR=/run/user/$(id -u)");
+            Assert.IsFalse(commands[1].Contains("sudo"), "runs as the desktop user, whose shell owns the IPC socket");
+        }
+
+        [TestMethod]
+        public async Task RemoveStep_Execute_NotRemoved_DoesNotRefresh()
+        {
+            var step = new RemovePasswordlessSudoStep();
+            var commands = new List<string>();
+            _shell.Setup(s => s.RunCommandAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                  .Callback<string, CancellationToken>((cmd, _) => commands.Add(cmd))
+                  .ReturnsAsync("LEFT");
+
+            await step.ExecuteAsync(_shell.Object, TaggedItem(), new VmCustomizations(), _logger.Object, CancellationToken.None);
+
+            Assert.AreEqual(1, commands.Count, "the warning is accurate while the drop-in remains");
         }
 
         [TestMethod]

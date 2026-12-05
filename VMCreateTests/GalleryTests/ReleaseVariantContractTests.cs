@@ -121,6 +121,22 @@ namespace VMCreate.Tests.Gallery
         }
 
         [TestMethod]
+        public void NonDefaultClone_KeepsStrategyFlags()
+        {
+            // IsDiskless picks the RAM-boot strategy; HasUnattendedInstallPath
+            // marks Omarchy's cidata install. Dropping either on the clone
+            // broke only the non-default release.
+            var item = MultiReleaseItem();
+            item.IsDiskless = true;
+            item.HasUnattendedInstallPath = true;
+
+            var resolved = item.ResolveRelease("weekly")!;
+
+            Assert.IsTrue(resolved.IsDiskless);
+            Assert.IsTrue(resolved.HasUnattendedInstallPath);
+        }
+
+        [TestMethod]
         public void UnknownId_ReturnsNull()
         {
             Assert.IsNull(MultiReleaseItem().ResolveRelease("rolling"));

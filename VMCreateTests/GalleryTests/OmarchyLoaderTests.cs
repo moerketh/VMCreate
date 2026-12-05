@@ -61,7 +61,7 @@ namespace VMCreate.Tests.GalleryTests
             Assert.AreEqual(1, items.Count);
             var item = items[0];
 
-            Assert.AreEqual("Omarchy 4.0.4", item.Name);
+            Assert.AreEqual("Omarchy", item.Name, "one item; the version lives in the release switcher");
             Assert.AreEqual("Security", item.Category);
             Assert.AreEqual(LinuxDistro.Arch, item.LinuxDistro);
             Assert.IsFalse(item.IsWindows);
@@ -93,6 +93,94 @@ namespace VMCreate.Tests.GalleryTests
             var items = await new Omarchy(factory).LoadGalleryItems();
 
             Assert.AreEqual("https://iso.omarchy.org/omarchy-5.1.0-x86.iso", items[0].DiskUri);
+        }
+
+        private const string Releases = """
+            [
+              {"tag_name":"v4.6.0-rc3","prerelease":true,"draft":false,"published_at":"2026-12-02T19:47:11Z"},
+              {"tag_name":"v4.6.0-rc2","prerelease":true,"draft":false,"published_at":"2026-12-01T00:14:23Z"},
+              {"tag_name":"v4.5.0","prerelease":false,"draft":false,"published_at":"2026-11-05T05:36:53Z"},
+              {"tag_name":"v4.5.0-rc3","prerelease":true,"draft":false,"published_at":"2026-11-02T07:15:22Z"}
+            ]
+            """;
+
+        private const string Latest450 = """{"tag_name":"v4.5.0","published_at":"2026-11-05T05:36:53Z"}""";
+
+        /// <summary>releases/latest, the releases list, and HEAD probes answered by <paramref name="head"/>.</summary>
+        private static IHttpClientFactory ReleasesFactory(string releases, Func<string, HttpStatusCode> head)
+            => FactoryFor(req =>
+            {
+                string uri = req.RequestUri!.ToString();
+                if (req.Method == HttpMethod.Head)
+                    return new HttpResponseMessage(head(uri));
+                return Json(uri.Contains("/releases/latest", StringComparison.Ordinal) ? Latest450 : releases);
+            });
+
+        [TestMethod]
+        public async Task LoadGalleryItems_NewerPrerelease_IsOfferedAsSecondRelease()
+        {
+            var item = (await new Omarchy(ReleasesFactory(Releases, _ => HttpStatusCode.OK)).LoadGalleryItems())[0];
+
+            Assert.AreEqual("4.5.0", item.Version, "the item itself is the stable release");
+            Assert.AreEqual(2, item.ReleaseVariants!.Count);
+            var stable = item.FindReleaseVariant(null)!;
+            Assert.AreEqual("stable", stable.Id);
+            Assert.AreEqual(item.DiskUri, stable.DiskUri);
+
+            var pre = item.FindReleaseVariant("prerelease")!;
+            Assert.AreEqual("4.6.0-rc3", pre.Version, "the newest pre-release");
+            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.6.0-rc3-x86.iso", pre.DiskUri);
+            Assert.AreEqual("https://iso.omarchy.org/omarchy-4.6.0-rc3-x86.iso.sha256", pre.ChecksumUri);
+            Assert.IsFalse(pre.IsDefault);
+
+            var resolved = item.ResolveRelease("prerelease")!;
+            Assert.AreEqual(pre.DiskUri, resolved.DiskUri);
+            Assert.IsTrue(resolved.HasUnattendedInstallPath, "the cidata install path survives resolution");
+            CollectionAssert.Contains(resolved.Tags, "omarchy", "the Omarchy-only steps still apply");
+        }
+
+        [TestMethod]
+        public async Task LoadGalleryItems_PrereleaseOlderThanStable_IsNotOffered()
+        {
+            // After 4.5.0 shipped, its own release candidates are history.
+            const string releases = """
+                [
+                  {"tag_name":"v4.5.0","prerelease":false,"draft":false,"published_at":"2026-11-05T05:36:53Z"},
+                  {"tag_name":"v4.5.0-rc3","prerelease":true,"draft":false,"published_at":"2026-11-02T07:15:22Z"}
+                ]
+                """;
+            var item = (await new Omarchy(ReleasesFactory(releases, _ => HttpStatusCode.OK)).LoadGalleryItems())[0];
+
+            Assert.AreEqual(1, item.ReleaseVariants!.Count);
+            Assert.AreEqual("stable", item.ReleaseVariants[0].Id);
+        }
+
+        [TestMethod]
+        public async Task LoadGalleryItems_PrereleaseWithoutIso_IsNotOffered()
+        {
+            var item = (await new Omarchy(ReleasesFactory(Releases,
+                uri => uri.Contains("rc3", StringComparison.Ordinal) ? HttpStatusCode.NotFound : HttpStatusCode.OK))
+                .LoadGalleryItems())[0];
+
+            Assert.IsNull(item.FindReleaseVariant("prerelease"));
+        }
+
+        [TestMethod]
+        public async Task LoadGalleryItems_ReleasesListFails_StillLoadsStable()
+        {
+            var factory = FactoryFor(req =>
+            {
+                string uri = req.RequestUri!.ToString();
+                if (req.Method == HttpMethod.Head) return new HttpResponseMessage(HttpStatusCode.OK);
+                return uri.Contains("/releases/latest", StringComparison.Ordinal)
+                    ? Json(Latest450)
+                    : new HttpResponseMessage(HttpStatusCode.Forbidden); // rate limited
+            });
+
+            var item = (await new Omarchy(factory).LoadGalleryItems())[0];
+
+            Assert.AreEqual("4.5.0", item.Version);
+            Assert.AreEqual(1, item.ReleaseVariants!.Count);
         }
 
         private const string Release450 = """{"tag_name":"v4.5.0","assets":[]}""";
