@@ -54,10 +54,16 @@ wayland_session=""
 for f in /usr/share/wayland-sessions/*.desktop; do
     [ -f "$f" ] || continue
     base=$(basename "$f" .desktop)
-    wayland_session="$base"
-    # Preference order: plasma, plasmax11 is X11 so skip; prefer 'plasma' then 'gnome' then 'mutter'
+    # Fallback: the FIRST session file, not the last. Last-wins pinned
+    # Omarchy to sway: the wayrdp install's `pacman -Syu` pulled in
+    # sway.desktop (an omarchy dependency), which sorts after hyprland, so
+    # SDDM autologged into sway and wayrdp's Hyprland hook never ran.
+    [ -n "$wayland_session" ] || wayland_session="$base"
+    # Known desktops win outright. plasmax11 is X11, so not listed.
+    # 'hyprland' (not hyprland-uwsm): the session wayrdp's autostart hook
+    # is verified with.
     case "$base" in
-        plasma|gnome|mutter) wayland_session="$base"; break ;;
+        plasma|gnome|mutter|hyprland) wayland_session="$base"; break ;;
     esac
 done
 
