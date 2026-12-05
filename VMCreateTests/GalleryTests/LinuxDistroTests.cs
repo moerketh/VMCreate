@@ -99,15 +99,16 @@ namespace VMCreate.Tests.GalleryTests
         }
 
         [TestMethod]
-        public void GalleryItem_SupportsWayrdp_OmarchyOrKaliParrot()
+        public void GalleryItem_SupportsWayrdp_OmarchyOrValidatedDistros()
         {
-            // wayrdp serves Hyprland (Omarchy, wlroots backend) and KDE
-            // Plasma on its validated distros (Kali, Parrot). Other
+            // wayrdp serves Hyprland (Omarchy, wlroots backend) and KDE /
+            // GNOME on its validated distros (Kali, Parrot, Arch). Other
             // wayrdp-capable distros are not targets without the omarchy tag.
             Assert.IsTrue(new GalleryItem { LinuxDistro = LinuxDistro.Kali }.SupportsWayrdp());
             Assert.IsTrue(new GalleryItem { LinuxDistro = LinuxDistro.Parrot }.SupportsWayrdp());
             Assert.IsTrue(new GalleryItem { LinuxDistro = LinuxDistro.Arch, Tags = new List<string> { "omarchy" } }.SupportsWayrdp());
-            Assert.IsFalse(new GalleryItem { LinuxDistro = LinuxDistro.Arch }.SupportsWayrdp());
+            Assert.IsTrue(new GalleryItem { LinuxDistro = LinuxDistro.Arch }.SupportsWayrdp(),
+                "BlackArch's KDE and GNOME desktops (Plasma 6.8, GNOME 51)");
             Assert.IsFalse(new GalleryItem { LinuxDistro = LinuxDistro.Debian }.SupportsWayrdp());
             Assert.IsFalse(new GalleryItem { LinuxDistro = LinuxDistro.Ubuntu }.SupportsWayrdp());
             Assert.IsFalse(((GalleryItem?)null).SupportsWayrdp());

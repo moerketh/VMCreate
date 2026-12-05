@@ -44,9 +44,9 @@ set -o pipefail
 # version-numbered, so a `releases/latest` that no longer carries this
 # exact asset 404s loudly instead of silently installing a different one.
 WAYRDP_REPO="moerketh/wayrdp"
-WAYRDP_VERSION="0.4.1"
+WAYRDP_VERSION="0.4.2"
 WAYRDP_TARBALL="wayrdp-${WAYRDP_VERSION}-linux-x86_64.tar.gz"
-WAYRDP_TARBALL_SHA256="3c7cea51e62cc3233c130fe07b878433132371dfdc6bf13c1d8728f990f9e1f8"
+WAYRDP_TARBALL_SHA256="d3b8b8847c2e422796830de07a3bb2373916989627621d75a7eba4c46fee8e63"
 WAYRDP_TARBALL_URL="https://github.com/${WAYRDP_REPO}/releases/latest/download/${WAYRDP_TARBALL}"
 
 DEGRADED=0
@@ -115,7 +115,15 @@ install_freerdp_deps() {
         # hook (AbortOnFail) rejects every -S+-u transaction not run through
         # `omarchy update` (live: openvpn and the lamco -Syu both refused). The
         # variable is the guard's documented bypass; other Arch guests ignore it.
-        OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Syu --noconfirm --needed freerdp openssl libxkbcommon wayland libpipewire 2>&1 || {
+        # KDE guests: the tools wayrdp's KDE backend shells out to
+        # (kscreen-doctor, gdbus, pkill), as on the apt path below.
+        PACMAN_KDE_DEPS=""
+        if is_plasma_guest; then
+            PACMAN_KDE_DEPS="kscreen glib2 procps-ng"
+        fi
+        # $PACMAN_KDE_DEPS is a deliberate word list (or empty).
+        # shellcheck disable=SC2086
+        OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Syu --noconfirm --needed freerdp openssl libxkbcommon wayland libpipewire $PACMAN_KDE_DEPS 2>&1 || {
             echo "ERROR: pacman failed to install freerdp runtime deps." >&2
             exit 1
         }
@@ -317,6 +325,8 @@ else
     # in the user's home. Keep the compiler output for the failure report.
     build="$(mktemp -d /tmp/wayrdp-plugin.XXXXXX)"
     cp "$SRC/main.cpp" "$SRC/Makefile" "$build/"
+    # wayrdp >= 0.4.2 ships version.h: the plugin reports that version.
+    [ -f "$SRC/version.h" ] && cp "$SRC/version.h" "$build/"
     chown -R "$U:$U" "$build"
     if runuser -u "$U" -- make -C "$build" >"$build/build.log" 2>&1 && [ -f "$build/wayrdp-capture.so" ]; then
         # Canonical name hyprland-capture.so: the autostart hook loads it by
@@ -617,7 +627,11 @@ if [ "$WAYRDP_NLA_PASSWORD_B64" != "__WAYRDP_NLA_PASSWORD""_B64__" ] && ! run_as
     # it unversioned as winpr-hash. Same arguments.
     WINPR_HASH="$(command -v winpr-hash3 || command -v winpr-hash || true)"
     if [ -n "$NLA_PW" ] && [ -n "$WINPR_HASH" ]; then
-        mkdir -p "$(dirname "$SAM_FILE")" && chown "$AUTOLOGIN_USER":"$AUTOLOGIN_USER" "$(dirname "$SAM_FILE")" 2>/dev/null || true
+        # As the user: a root `mkdir -p` would also create a missing ~/.local
+        # and ~/.local/share owned by root (fresh BlackArch homes), and Plasma
+        # then cannot open its activity and clipboard databases.
+        run_as_user mkdir -p "$(dirname "$SAM_FILE")" 2>/dev/null \
+            || { mkdir -p "$(dirname "$SAM_FILE")" && chown "$AUTOLOGIN_USER":"$AUTOLOGIN_USER" "$(dirname "$SAM_FILE")"; } 2>/dev/null || true
         SAM_TMP="$(dirname "$SAM_FILE")/.SAM.seed.$$"
         if run_as_user "$WINPR_HASH" -u "$AUTOLOGIN_USER" -p "$NLA_PW" -f sam > "$SAM_TMP" 2>/dev/null && [ -s "$SAM_TMP" ]; then
             cp "$SAM_TMP" "$SAM_FILE" && chmod 600 "$SAM_FILE" 2>/dev/null || true

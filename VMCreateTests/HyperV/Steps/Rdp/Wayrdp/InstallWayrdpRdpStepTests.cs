@@ -80,9 +80,9 @@ namespace VMCreate.Tests.HyperV.Steps
         [TestMethod]
         public void IsApplicable_FalseForImagesWithoutAWayrdpBackend()
         {
-            // wayrdp serves Hyprland (Omarchy) and KDE Plasma on Kali and
-            // Parrot: other wayrdp-capable distros are not targets yet.
-            foreach (var distro in new[] { LinuxDistro.Ubuntu, LinuxDistro.Debian, LinuxDistro.Arch })
+            // wayrdp serves Hyprland (Omarchy) and KDE / GNOME on Kali,
+            // Parrot and Arch: other wayrdp-capable distros are not targets yet.
+            foreach (var distro in new[] { LinuxDistro.Ubuntu, LinuxDistro.Debian })
             {
                 var item = new GalleryItem { LinuxDistro = distro };
                 Assert.IsFalse(_step.IsApplicable(item, _wayrdpCustomizations),
@@ -95,7 +95,7 @@ namespace VMCreate.Tests.HyperV.Steps
         {
             // The KDE backend's validated distros; the desktop itself is
             // checked up front (RdpDesktopCompatibility) and by Auto.
-            foreach (var distro in new[] { LinuxDistro.Kali, LinuxDistro.Parrot })
+            foreach (var distro in new[] { LinuxDistro.Kali, LinuxDistro.Parrot, LinuxDistro.Arch })
                 Assert.IsTrue(_step.IsApplicable(new GalleryItem { LinuxDistro = distro }, _wayrdpCustomizations),
                     $"{distro} is a wayrdp KDE-backend target");
         }
@@ -147,7 +147,7 @@ namespace VMCreate.Tests.HyperV.Steps
             _shell.Verify(s => s.CopyContentAsync(
                 It.Is<string>(content => content.Contains("WAYRDP_TARBALL_URL")
                                          && content.Contains("releases/latest/download/")
-                                         && content.Contains("3c7cea51e62cc3233c130fe07b878433132371dfdc6bf13c1d8728f990f9e1f8")
+                                         && content.Contains("d3b8b8847c2e422796830de07a3bb2373916989627621d75a7eba4c46fee8e63")
                                          && !content.Contains("__WAYRDP_PKG")),
                 It.Is<string>(p => p.StartsWith("/tmp/install_wayrdp_") && p.EndsWith(".sh")),
                 It.IsAny<CancellationToken>()), Times.Once);
@@ -314,6 +314,11 @@ namespace VMCreate.Tests.HyperV.Steps
 
             StringAssert.Contains(script, "WAYRDP_CAPTURE_PATH=");
             StringAssert.Contains(script, "Environment=WAYRDP_OUTPUT_HZ=120");
+            StringAssert.Contains(script, "cp \"$SRC/version.h\" \"$build/\"",
+                "the plugin rebuild copies version.h so the plugin reports the wayrdp version");
+            // A root mkdir -p created a missing ~/.local owned by root on fresh
+            // BlackArch homes; Plasma then could not open its databases.
+            StringAssert.Contains(script, "run_as_user mkdir -p \"$(dirname \"$SAM_FILE\")\"");
             Assert.IsFalse(script.Contains("make -C \"$PLUGIN_BUILD\" >/dev/null"),
                 "the plugin build output must be kept, not discarded");
             // Omarchy rolls Hyprland forward on each -Syu; the hook rebuilds the

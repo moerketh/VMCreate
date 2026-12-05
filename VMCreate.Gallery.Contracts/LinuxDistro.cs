@@ -93,19 +93,21 @@ namespace VMCreate
 
         /// <summary>
         /// True for the distros wayrdp's KDE backend is validated on: Kali
-        /// (Plasma 6.7) and Parrot (Plasma 6.3). Other Debian-family KDE
-        /// guests stay on Lamco until they are validated too.
+        /// (Plasma 6.7), Parrot (Plasma 6.3) and Arch (BlackArch's KDE
+        /// desktop; Plasma 6.8). Other Debian-family KDE guests stay on Lamco
+        /// until they are validated too.
         /// </summary>
         public static bool SupportsWayrdpKde(this LinuxDistro distro) =>
-            distro is LinuxDistro.Kali or LinuxDistro.Parrot;
+            distro is LinuxDistro.Kali or LinuxDistro.Parrot or LinuxDistro.Arch;
 
         /// <summary>
         /// True for the distros wayrdp's GNOME backend is validated on: Kali
-        /// (GNOME 50). Other GNOME guests (Ubuntu, Debian) stay on Lamco
-        /// until they are validated too.
+        /// (GNOME 50) and Arch (BlackArch's GNOME desktop; GNOME 51). Other
+        /// GNOME guests (Ubuntu, Debian) stay on Lamco until they are
+        /// validated too.
         /// </summary>
         public static bool SupportsWayrdpGnome(this LinuxDistro distro) =>
-            distro is LinuxDistro.Kali;
+            distro is LinuxDistro.Kali or LinuxDistro.Arch;
 
         /// <summary>
         /// True when wayrdp can serve this gallery item: an Omarchy image

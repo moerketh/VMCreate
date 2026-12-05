@@ -64,9 +64,10 @@ namespace VMCreate.Gallery
         {
             Id = "kde",
             DisplayName = "KDE Plasma",
-            Description = "Full-featured modern desktop, Wayland by default since Plasma 6. Lamco RDP Server works with Plasma 6.3+.",
+            Description = "Full-featured modern desktop, Wayland by default since Plasma 6. wayrdp and Lamco RDP Server work with Plasma 6.3+.",
             DisplayServer = DesktopDisplayServer.WaylandDefault,
             LamcoSupported = true,
+            WayrdpSupported = true,
             IsDefault = false,
             Packages = new List<string> { "plasma", "sddm" },
             PackagesToRemove = new List<string>(),
@@ -79,9 +80,10 @@ namespace VMCreate.Gallery
         {
             Id = "gnome",
             DisplayName = "GNOME",
-            Description = "Clean modern desktop, Wayland by default since GNOME 40. Lamco RDP Server works with GNOME 45+.",
+            Description = "Clean modern desktop, Wayland by default since GNOME 40. wayrdp works with GNOME 50+, Lamco RDP Server with GNOME 45+.",
             DisplayServer = DesktopDisplayServer.WaylandDefault,
             LamcoSupported = true,
+            WayrdpSupported = true,
             IsDefault = false,
             Packages = new List<string> { "gnome", "gdm" },
             PackagesToRemove = new List<string>(),
