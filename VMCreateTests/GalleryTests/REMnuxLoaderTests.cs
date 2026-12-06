@@ -14,13 +14,38 @@ namespace VMCreate.Tests.GalleryTests
     [TestClass]
     public sealed class REMnuxLoaderTests
     {
-        private const string PinnedOvaUrl = "https://download.remnux.org/202602/remnux-noble-amd64.ova";
-        private const string PinnedSha256 = "1b10f522671d42b5fac60238d660871001ecdd94474aace55e0ef2b88e2bdecb";
+        private const string PinnedOvaUrl = "https://download.remnux.org/202610b/remnux-noble-amd64.ova";
+        private const string PinnedSha256 = "060acb0087c7ae6d138d7a994f5a1daf957fe3f9d0fdf72012b2c43e88876ef9";
 
         /// <summary>
-        /// Mirrors the real structure of docs.remnux.org's get-virtual-appliance
-        /// page: tabbed download links (General OVA first) followed by tabbed
-        /// hashes, with the general OVA's hash first.
+        /// docs.remnux.org's get-virtual-appliance page as of 202610b: HTML
+        /// download buttons per format, each followed by its own hash block,
+        /// with the amd64 (VMware) OVA first.
+        /// </summary>
+        private static string DocsHtmlButtons(string ovaUrl, string ovaHash) => string.Join("\n",
+            "## Step 1: Download the Virtual Appliance File <a href=\"#download-virtual-appliance\" id=\"download-virtual-appliance\"></a>",
+            "{% tabs %}",
+            "{% tab title=\"Intel or AMD (amd64)\" %}",
+            "**VMware OVA** is for [VMware Workstation](https://www.vmware.com/products/desktop-hypervisor/workstation-and-fusion).",
+            "",
+            $"<a href=\"{ovaUrl}\" class=\"button secondary\" data-icon=\"download\">Download VMware OVA</a>",
+            "",
+            "```",
+            ovaHash,
+            "```",
+            "",
+            "**VirtualBox OVA** is specifically for [VirtualBox](https://www.virtualbox.org/).",
+            "",
+            "<a href=\"https://download.remnux.org/202610b/remnux-noble-amd64-virtualbox.ova\" class=\"button secondary\" data-icon=\"download\">Download VirtualBox OVA</a>",
+            "",
+            "```",
+            "a6b164fe044a12a6c21ae1d0c1f9ebffb708cefb24ebad0607434cdbf6841f73",
+            "```");
+
+        /// <summary>
+        /// The page's older layout (through 202602): tabbed Markdown download
+        /// links (General OVA first) followed by tabbed hashes, with the
+        /// general OVA's hash first.
         /// </summary>
         private static string DocsMarkdown(string ovaUrl, string generalHash) => string.Join("\n",
             "# Get the Virtual Appliance",
@@ -94,7 +119,7 @@ namespace VMCreate.Tests.GalleryTests
         {
             // No release since the pin: the scrape returns exactly the pinned
             // pair, which is still a consistent live result.
-            var loader = new REMnux(NullLogger<REMnux>.Instance, FactoryFor(DocsMarkdown(PinnedOvaUrl, PinnedSha256)));
+            var loader = new REMnux(NullLogger<REMnux>.Instance, FactoryFor(DocsHtmlButtons(PinnedOvaUrl, PinnedSha256)));
 
             var item = (await loader.LoadGalleryItems()).Single();
 
@@ -102,7 +127,24 @@ namespace VMCreate.Tests.GalleryTests
             Assert.AreEqual(PinnedSha256, item.Checksum);
             Assert.IsNull(item.RuntimeChecksum, "a pinned pair must not need a runtime digest");
             Assert.IsTrue(item.HasChecksum, "a pair matching the source pin badges as verified");
-            Assert.AreEqual("noble-202602", item.Version);
+            Assert.AreEqual("noble-202610b", item.Version, "a respin letter is part of the version");
+        }
+
+        [TestMethod]
+        public async Task Scrape_HtmlButtonLayout_NewRelease_TakesTheAmd64OvaAndItsHash()
+        {
+            // The 202610b page layout: HTML buttons, not Markdown links. The
+            // old link-text pattern missed it and fell back to a pin whose
+            // URL had since been taken down (404).
+            const string liveUrl = "https://download.remnux.org/202704/remnux-noble-amd64.ova";
+            const string liveHash = "bbbb7777bbbb7777bbbb7777bbbb7777bbbb7777bbbb7777bbbb7777bbbb7777";
+            var loader = new REMnux(NullLogger<REMnux>.Instance, FactoryFor(DocsHtmlButtons(liveUrl, liveHash)));
+
+            var item = (await loader.LoadGalleryItems()).Single();
+
+            Assert.AreEqual(liveUrl, item.DiskUri, "the amd64 OVA, not the VirtualBox variant");
+            Assert.AreEqual(liveHash, item.RuntimeChecksum, "the hash right after that link");
+            Assert.AreEqual("noble-202704", item.Version);
         }
 
         // ── Pinned-fallback path ─────────────────────────────────────────────

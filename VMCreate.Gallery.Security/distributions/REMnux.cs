@@ -24,12 +24,17 @@ namespace VMCreate.Gallery
         private const string DocsUrl = "https://docs.remnux.org/install-distro/get-virtual-appliance.md";
 
         // ── Pinned fallback (last verified against docs.remnux.org) ──
-        private const string PinnedVersion = "noble-202602";
-        private const string PinnedOvaUrl = "https://download.remnux.org/202602/remnux-noble-amd64.ova";
-        private const string PinnedSha256 = "1b10f522671d42b5fac60238d660871001ecdd94474aace55e0ef2b88e2bdecb";
+        private const string PinnedVersion = "noble-202610b";
+        private const string PinnedOvaUrl = "https://download.remnux.org/202610b/remnux-noble-amd64.ova";
+        private const string PinnedSha256 = "060acb0087c7ae6d138d7a994f5a1daf957fe3f9d0fdf72012b2c43e88876ef9";
 
+        // The amd64 OVA (the docs call it the VMware OVA; it used to be the
+        // "general OVA"), however the page links it: an HTML button href
+        // since 202610b, a Markdown link before. Matching the URL rather than
+        // the link text survives relabelling; the exact file name excludes
+        // the -virtualbox and -proxmox variants.
         private static readonly Regex OvaLinkRegex = new(
-            @"\[Download the general OVA file\.?\]\((https?://download\.remnux\.org/[^\s)]+?remnux-noble-amd64\.ova)\)",
+            @"(https?://download\.remnux\.org/[\w.-]+/remnux-noble-amd64\.ova)(?=[""')\s>])",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex Sha256Regex = new(
             @"\b([0-9a-f]{64})\b",
@@ -114,7 +119,7 @@ namespace VMCreate.Gallery
         }
 
         /// <summary>
-        /// Scrapes the current general-OVA URL and its SHA-256 from the REMnux
+        /// Scrapes the current amd64 OVA URL and its SHA-256 from the REMnux
         /// docs page. Returns the pinned fallback pair when the scrape fails or
         /// yields anything malformed.
         /// </summary>
@@ -134,7 +139,7 @@ namespace VMCreate.Gallery
                 if (!linkMatch.Success)
                 {
                     _logger.LogWarning(
-                        "REMnux docs no longer contain the general OVA link pattern — using pinned {PinnedOvaUrl}.",
+                        "REMnux docs no longer link the amd64 OVA — using pinned {PinnedOvaUrl}.",
                         PinnedOvaUrl);
                     return (PinnedOvaUrl, PinnedSha256, PinnedVersion, IsPinned: true, UsePinnedChecksum: true);
                 }
@@ -148,13 +153,13 @@ namespace VMCreate.Gallery
                 if (!hashMatch.Success)
                 {
                     _logger.LogWarning(
-                        "REMnux docs page has no SHA-256 for the general OVA — using pinned fallback.");
+                        "REMnux docs page has no SHA-256 for the amd64 OVA — using pinned fallback.");
                     return (PinnedOvaUrl, PinnedSha256, PinnedVersion, IsPinned: true, UsePinnedChecksum: true);
                 }
                 var sha256 = hashMatch.Groups[1].Value.ToLowerInvariant();
 
-                // Consistency check: the docs page lists exactly one general-OVA
-                // link and one general-OVA hash, so a valid scrape either matches
+                // Consistency check: the docs page lists exactly one amd64 OVA
+                // link and one hash right after it, so a valid scrape either matches
                 // the pinned pair exactly (no release since) or differs in BOTH
                 // components (new release). Differing in exactly one component
                 // means the docs layout changed — fall back to the pinned pair.
@@ -201,13 +206,13 @@ namespace VMCreate.Gallery
 
         /// <summary>
         /// Determines the version label from the OVA URL: the release stamp
-        /// lives in the path directory (…/202602/remnux-noble-amd64.ova), the
-        /// filename itself is versionless, so combine series + stamp →
-        /// "noble-202602".
+        /// lives in the path directory (…/202610b/remnux-noble-amd64.ova; a
+        /// trailing letter marks a respin), the filename itself is
+        /// versionless, so combine series + stamp → "noble-202610b".
         /// </summary>
         private static string ExtractVersion(string ovaUrl)
         {
-            var match = Regex.Match(ovaUrl, @"download\.remnux\.org/(\d{6})/remnux-(noble)-amd64\.ova", RegexOptions.IgnoreCase);
+            var match = Regex.Match(ovaUrl, @"download\.remnux\.org/(\d{6}[a-z]?)/remnux-(noble)-amd64\.ova", RegexOptions.IgnoreCase);
             return match.Success ? $"{match.Groups[2].Value}-{match.Groups[1].Value}" : PinnedVersion;
         }
     }
