@@ -37,7 +37,7 @@
 
             <ui:InfoBar Title="Conversion required" Severity="Warning"
                         Message="The selected VM is not in VHDX format. It will be converted to VHDX using QEMU. If the disk is MBR partitioned it will be cloned to a new GPT partitioned disk using a converter DVD on first VM boot."
-                        IsOpen="{Binding IsNotVhdx, Mode=OneWay}" IsClosable="False" Margin="0,0,0,8"/>
+                        IsOpen="{Binding ShowConversionNotice, Mode=OneWay}" IsClosable="False" Margin="0,0,0,8"/>
 
             <ui:InfoBar Title="Administrator approval required" Severity="Informational"
                         Message="This Windows image needs to be modified before first boot (to create the user account and enable remote access). You will be prompted for administrator approval at deployment time."

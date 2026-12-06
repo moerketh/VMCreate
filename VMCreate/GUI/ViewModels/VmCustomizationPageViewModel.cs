@@ -446,6 +446,17 @@ namespace VMCreate
             && DiskFileDetector.DetectFileType(_wizardData.SelectedItem?.DiskUri) != DiskImageFormat.Vhdx;
 
         /// <summary>
+        /// Show the VHDX conversion warning only for a disk image that is
+        /// converted. An ISO installs onto a new, empty VHDX, and a diskless
+        /// image creates no disk, so neither converts anything. Same rule as
+        /// VmSettingsPageViewModel.ShowConversionNotice.
+        /// </summary>
+        public bool ShowConversionNotice =>
+            IsNotVhdx
+            && DiskFileDetector.DetectFileType(_wizardData.SelectedItem?.DiskUri) != DiskImageFormat.Iso
+            && _wizardData.SelectedItem?.IsDiskless != true;
+
+        /// <summary>
         /// True when the selected image is a native Hyper-V Windows VM that requires
         /// an elevated unattend injection (UAC prompt) before first boot.
         /// </summary>

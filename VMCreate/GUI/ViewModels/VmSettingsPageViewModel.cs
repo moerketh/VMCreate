@@ -268,8 +268,12 @@ namespace VMCreate
         /// <summary>Show the disk-size section unless the image is already VHDX/native or boots diskless into RAM.</summary>
         public bool ShowDiskSizeSection => IsNotVhdx && !IsDiskless;
 
-        /// <summary>Show the VHDX conversion warning only when a disk will actually be created.</summary>
-        public bool ShowConversionNotice => IsNotVhdx && !IsDiskless;
+        /// <summary>
+        /// Show the VHDX conversion warning only for a disk image that is
+        /// converted (VMDK, QCOW2, VHD, OVA). An ISO installs onto a new, empty
+        /// VHDX, so nothing is converted; a diskless image creates no disk.
+        /// </summary>
+        public bool ShowConversionNotice => IsDiskImage && !IsDiskless;
 
         /// <summary>Show the manual textbox when the user opts out of auto-detection, or for ISO installs.</summary>
         public bool ShowManualDiskSize => ShowDiskSizeSection && !_autoDetectDiskSize;
