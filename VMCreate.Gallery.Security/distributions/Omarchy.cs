@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 namespace VMCreate.Gallery
 {
     /// <summary>
-    /// Gallery loader for Omarchy (unofficial) — the Arch Linux + Hyprland
+    /// Gallery loader for Omarchy — the Arch Linux + Hyprland
     /// distribution from DHH. Loads the latest stable installer ISO from the
     /// official mirror and deploys it fully unattended through Omarchy's native
     /// cidata seed mechanism (see <c>VMCreate.Cidata.CidataSeedBuilder</c>):
@@ -28,7 +28,7 @@ namespace VMCreate.Gallery
         // Pinned to the quattro branch tip at development time; a floating branch
         // ref would 404 the gallery icon if the upstream branch is ever deleted.
         private const string SymbolUrl = "https://raw.githubusercontent.com/omacom/omarchy/28ceaae70ebac3a0edcc21f2faa77a90dc6d404c/logo.svg";
-        private const string Publisher = "Omarchy (unofficial)";
+        private const string Publisher = "Omarchy";
 
         private readonly IHttpClientFactory _clientFactory;
 

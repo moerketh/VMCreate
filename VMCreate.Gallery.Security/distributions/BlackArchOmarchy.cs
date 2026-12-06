@@ -26,7 +26,7 @@ namespace VMCreate.Gallery
     public class BlackArchOmarchy : IGalleryLoader
     {
         private const string SymbolUrl = "https://raw.githubusercontent.com/omacom/omarchy/28ceaae70ebac3a0edcc21f2faa77a90dc6d404c/logo.svg";
-        private const string Publisher = "BlackArch on Omarchy (unofficial)";
+        private const string Publisher = "Omarchy + BlackArch Project";
 
         private readonly IHttpClientFactory _clientFactory;
 
