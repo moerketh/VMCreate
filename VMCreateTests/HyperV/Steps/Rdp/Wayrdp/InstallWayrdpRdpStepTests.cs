@@ -147,7 +147,7 @@ namespace VMCreate.Tests.HyperV.Steps
             _shell.Verify(s => s.CopyContentAsync(
                 It.Is<string>(content => content.Contains("WAYRDP_TARBALL_URL")
                                          && content.Contains("releases/latest/download/")
-                                         && content.Contains("d3b8b8847c2e422796830de07a3bb2373916989627621d75a7eba4c46fee8e63")
+                                         && content.Contains("438286120d7c5ba118a4f67e13f32ddd6fcb745dc7df15f941c9c2b9371a708e")
                                          && !content.Contains("__WAYRDP_PKG")),
                 It.Is<string>(p => p.StartsWith("/tmp/install_wayrdp_") && p.EndsWith(".sh")),
                 It.IsAny<CancellationToken>()), Times.Once);

@@ -44,9 +44,9 @@ set -o pipefail
 # version-numbered, so a `releases/latest` that no longer carries this
 # exact asset 404s loudly instead of silently installing a different one.
 WAYRDP_REPO="moerketh/wayrdp"
-WAYRDP_VERSION="0.4.2"
+WAYRDP_VERSION="0.4.3"
 WAYRDP_TARBALL="wayrdp-${WAYRDP_VERSION}-linux-x86_64.tar.gz"
-WAYRDP_TARBALL_SHA256="d3b8b8847c2e422796830de07a3bb2373916989627621d75a7eba4c46fee8e63"
+WAYRDP_TARBALL_SHA256="438286120d7c5ba118a4f67e13f32ddd6fcb745dc7df15f941c9c2b9371a708e"
 WAYRDP_TARBALL_URL="https://github.com/${WAYRDP_REPO}/releases/latest/download/${WAYRDP_TARBALL}"
 
 DEGRADED=0
