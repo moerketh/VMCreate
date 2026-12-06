@@ -10,10 +10,9 @@ using VMCreate;
 namespace VMCreate.Tests.HyperV.Steps
 {
     /// <summary>
-    /// Mirrors <see cref="InstallLamcoRdpStepTests"/> for the wayrdp backend.
-    /// The package is fetched guest-side: the install script curls the pinned
-    /// public release asset and verifies it against the sha256 pinned in the
-    /// script itself (same pinned-download contract as the Lamco fork's deb).
+    /// Tests for the wayrdp install step. The package is fetched guest-side:
+    /// the install script curls the pinned public release asset and verifies
+    /// it against the sha256 pinned in the script itself.
     /// These tests lock the surrounding contracts the E2E pipeline relies on:
     /// gating, ordering, script-only delivery, /tmp hardening, the
     /// WAYRDP_RESULT result-line contract, runtime distro re-verification,
@@ -28,7 +27,6 @@ namespace VMCreate.Tests.HyperV.Steps
         private GalleryItem _supportedItem = null!;
         private GalleryItem _unsupportedItem = null!;
         private VmCustomizations _wayrdpCustomizations = null!;
-        private VmCustomizations _lamcoCustomizations = null!;
 
         [TestInitialize]
         public void Setup()
@@ -36,7 +34,7 @@ namespace VMCreate.Tests.HyperV.Steps
             _step = new InstallWayrdpRdpStep();
             _shell = new Mock<IGuestShell>();
             _shell.Setup(s => s.VmName).Returns("TestVM");
-            // Runtime distro re-verification (shared with the Lamco path):
+            // Runtime distro re-verification (shared with the Auto resolver):
             // default to a Debian-family guest.
             _shell.Setup(s => s.RunCommandAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                   .ReturnsAsync("ID=parrot\nID_LIKE=debian\n");
@@ -44,7 +42,6 @@ namespace VMCreate.Tests.HyperV.Steps
             _supportedItem = new GalleryItem { LinuxDistro = LinuxDistro.Arch, InitialUsername = "testuser", Tags = new List<string> { "omarchy" } };
             _unsupportedItem = new GalleryItem { LinuxDistro = LinuxDistro.Unknown };
             _wayrdpCustomizations = new VmCustomizations { RdpBackend = RdpBackend.Wayrdp };
-            _lamcoCustomizations = new VmCustomizations { RdpBackend = RdpBackend.Lamco };
         }
 
         [TestMethod]
@@ -53,8 +50,7 @@ namespace VMCreate.Tests.HyperV.Steps
             Assert.AreEqual("Install wayrdp RDP Server", _step.Name);
             Assert.AreEqual(CustomizationPhase.PostBoot, _step.Phase);
             Assert.AreEqual(StepPlatform.Linux, _step.Platform);
-            // 237: after the Lamco install slot (235) and the xrdp post-boot
-            // slot (236), before autologin (238) / session start (239).
+            // 237: after the xrdp post-boot slot (236), before autologin (238) / session start (239).
             Assert.AreEqual(237, _step.Order);
             Assert.AreEqual("Sub_InstallWayrdpRdp", _step.ProgressPhaseId);
         }
@@ -63,12 +59,6 @@ namespace VMCreate.Tests.HyperV.Steps
         public void IsApplicable_TrueForWayrdpOnSupportedDistro()
         {
             Assert.IsTrue(_step.IsApplicable(_supportedItem, _wayrdpCustomizations));
-        }
-
-        [TestMethod]
-        public void IsApplicable_FalseForLamcoEvenOnSupportedDistro()
-        {
-            Assert.IsFalse(_step.IsApplicable(_supportedItem, _lamcoCustomizations));
         }
 
         [TestMethod]
@@ -261,7 +251,7 @@ namespace VMCreate.Tests.HyperV.Steps
         {
             // Gallery hint said Debian-family but the guest's os-release
             // disagrees — the step must fail on the host, not inside a
-            // root-run script (same contract as InstallLamcoRdpStep).
+            // root-run script.
             _shell.Setup(s => s.RunCommandAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                   .ReturnsAsync("ID=fedora\n");
 

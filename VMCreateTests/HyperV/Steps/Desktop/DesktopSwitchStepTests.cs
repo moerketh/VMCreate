@@ -79,10 +79,10 @@ namespace VMCreate.Tests.HyperV.Steps
             Assert.IsFalse(_step.IsApplicable(_kaliItem, null));
 
             // Picked desktop offered by the item's catalog → runs under
-            // every RDP backend (Auto/Xrdp/Lamco/None).
+            // every RDP backend (Auto/Xrdp/Wayrdp/None).
             Assert.IsTrue(_step.IsApplicable(_kaliItem, _kdeCustomizations));
             Assert.IsTrue(_step.IsApplicable(_kaliItem, new VmCustomizations { DesktopEnvironmentId = "kde", RdpBackend = RdpBackend.Xrdp }));
-            Assert.IsTrue(_step.IsApplicable(_kaliItem, new VmCustomizations { DesktopEnvironmentId = "kde", RdpBackend = RdpBackend.Lamco }));
+            Assert.IsTrue(_step.IsApplicable(_kaliItem, new VmCustomizations { DesktopEnvironmentId = "kde", RdpBackend = RdpBackend.Wayrdp }));
 
             // Unknown desktop id (catalog/image divergence) → refuse.
             Assert.IsFalse(_step.IsApplicable(_kaliItem, new VmCustomizations { DesktopEnvironmentId = "enlightenment" }));
@@ -272,7 +272,7 @@ namespace VMCreate.Tests.HyperV.Steps
             string script = DesktopSwitchStep.BuildScript(kde, DesktopPackageManager.Apt, GuestExecutionContext.Chroot);
 
             // Live: Enhanced Session reached the stock xrdp mid-switch and the
-            // orphaned nested-KDE session wedged the Lamco install.
+            // orphaned nested-KDE session wedged the RDP install.
             StringAssert.Contains(script, "for unit in xrdp.service xrdp-sesman.service");
             StringAssert.Contains(script, "systemctl disable \"$unit\"", "enable-state works offline");
             StringAssert.Contains(script, "loginctl terminate-session", "live: xrdp sessions outlive a stopped xrdp");

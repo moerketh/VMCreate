@@ -9,8 +9,7 @@ namespace VMCreate.Gallery
     /// Static loader for openSUSE Tumbleweed rolling release (KDE Plasma Live ISO).
     /// Uses the stable "-Current" redirect URL maintained by the openSUSE mirrors —
     /// always resolves to the latest KDE Live build without requiring code changes.
-    /// The KDE Live spin ships a graphical Wayland Plasma session, which is required
-    /// for the Lamco RDP Server backend (Lamco shares an existing Wayland session).
+    /// The KDE Live spin ships a graphical Wayland Plasma session.
     /// </summary>
     public class OpenSuseTumbleweed : IGalleryLoader
     {
@@ -24,7 +23,7 @@ namespace VMCreate.Gallery
             {
                 Name        = "openSUSE Tumbleweed (KDE)",
                 Publisher   = "SUSE / openSUSE Project",
-                Description = "openSUSE Tumbleweed is a rolling-release Linux distribution delivering the latest stable kernel, libraries and desktop environments. The KDE Live ISO ships a Wayland-native Plasma session, suitable for the Lamco RDP Server backend.",
+                Description = "openSUSE Tumbleweed is a rolling-release Linux distribution delivering the latest stable kernel, libraries and desktop environments. The KDE Live ISO ships a Wayland-native Plasma session.",
                 ThumbnailUri = logoUri,
                 SymbolUri    = logoUri,
                 DiskUri      = IsoUrl,

@@ -10,7 +10,7 @@ namespace VMCreate.Tests.GalleryTests
     /// implementation of <see cref="IDesktopEnvironmentCatalog"/>. The
     /// catalog is offline data that drives the desktop card, the CLI
     /// --desktop flag and DesktopSwitchStep, so its shape (ids, defaults,
-    /// Lamco support, RDP coupling) must not drift silently.
+    /// wayrdp support, RDP coupling) must not drift silently.
     /// </summary>
     [TestClass]
     public sealed class KaliDesktopCatalogTests
@@ -45,20 +45,19 @@ namespace VMCreate.Tests.GalleryTests
 
             var xfce = _catalog.Options.Single(o => o.Id == "xfce");
             Assert.AreEqual(DesktopDisplayServer.X11Only, xfce.DisplayServer,
-                "Xfce on Kali is X11-only — its existence is why lamco is not offered for it");
-            Assert.IsFalse(xfce.LamcoSupported);
+                "Xfce on Kali is X11-only — its existence is why wayrdp is not offered for it");
+            Assert.IsFalse(xfce.WayrdpSupported);
             Assert.IsTrue(xfce.IsDefault, "Xfce is what the gallery image ships with");
             Assert.AreEqual(0, xfce.EstimatedDownloadMb, "the stock desktop is already installed — no download");
         }
 
         [TestMethod]
-        public void WaylandDesktops_SupportLamco_AndPurgeXfce()
+        public void WaylandDesktops_SupportWayrdp_AndPurgeXfce()
         {
             foreach (var id in new[] { "kde", "gnome" })
             {
                 var option = _catalog.Options.Single(o => o.Id == id);
                 Assert.AreEqual(DesktopDisplayServer.WaylandDefault, option.DisplayServer, id);
-                Assert.IsTrue(option.LamcoSupported, $"{id} must support lamco");
                 Assert.IsTrue(option.WayrdpSupported, $"{id} is served by a wayrdp backend");
                 CollectionAssert.Contains(option.Packages.ToList(), $"kali-desktop-{id}", id);
                 CollectionAssert.Contains(option.PackagesToRemove.ToList(), "kali-desktop-xfce",

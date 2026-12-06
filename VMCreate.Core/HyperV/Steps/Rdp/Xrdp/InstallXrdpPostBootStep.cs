@@ -12,9 +12,9 @@ namespace VMCreate
     /// Under <see cref="RdpBackend.Auto"/> the chroot xrdp install is
     /// skipped entirely (no <c>VMCREATE_XRDP</c> flag to the ISO cycle),
     /// because
-    /// pre-boot nobody knows whether xrdp or the Lamco RDP Server is the
+    /// pre-boot nobody knows whether xrdp or wayrdp is the
     /// right backend, and pre-installing xrdp unconditionally would collide
-    /// with Lamco on port 3389. When
+    /// with wayrdp on port 3389. When
     /// <see cref="AutoRdpBackendResolveStep"/> (order 232) resolves Auto →
     /// <see cref="RdpBackend.Xrdp"/>, this step (order 236) backfills the
     /// install that the chroot step would have performed.
@@ -94,7 +94,7 @@ namespace VMCreate
             string modeFlag = chroot ? " --chroot" : "";
 
             // apt/dnf/pacman installs run beyond the default command
-            // timeout; 20 minutes matches the InstallLamcoRdpStep budget.
+            // timeout; 20 minutes covers a slow mirror.
             string result = await shell.RunCommandAsync(
                 $"sudo chown root:root {guestScript} && sudo chmod 0700 {guestScript} && sudo bash {guestScript}{modeFlag} && sudo rm -f {guestScript}",
                 TimeSpan.FromMinutes(20), ct);

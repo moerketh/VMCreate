@@ -89,11 +89,11 @@ namespace VMCreate
                     LlmModel = dto.LlmModel,
                     DnsMode = dto.DnsMode,
                     CustomNameservers = dto.CustomNameservers,
-                    RdpBackend = dto.RdpBackend,
+                    // A stored backend that no longer exists loads as Auto.
+                    RdpBackend = Enum.IsDefined(dto.RdpBackend) ? dto.RdpBackend : RdpBackend.Auto,
                     DefaultMemoryInMB = dto.DefaultMemoryInMB,
                     DefaultCpuCount = dto.DefaultCpuCount,
                     DefaultDiskSizeInGB = dto.DefaultDiskSizeInGB,
-                    DefaultConsoleResolution = dto.DefaultConsoleResolution,
                     QemuImgPathOverride = dto.QemuImgPathOverride,
                     ExtractPathOverride = dto.ExtractPathOverride,
                 };
@@ -126,7 +126,6 @@ namespace VMCreate
                     DefaultMemoryInMB = preferences.DefaultMemoryInMB,
                     DefaultCpuCount = preferences.DefaultCpuCount,
                     DefaultDiskSizeInGB = preferences.DefaultDiskSizeInGB,
-                    DefaultConsoleResolution = preferences.DefaultConsoleResolution,
                     QemuImgPathOverride = preferences.QemuImgPathOverride,
                     ExtractPathOverride = preferences.ExtractPathOverride,
                 };
@@ -167,7 +166,6 @@ namespace VMCreate
             public int DefaultMemoryInMB { get; set; } = 4096;
             public int DefaultCpuCount { get; set; } = 2;
             public int DefaultDiskSizeInGB { get; set; } = 150;
-            public string DefaultConsoleResolution { get; set; } = ConsoleResolutionValidator.Default;
             public string? QemuImgPathOverride { get; set; }
             public string? ExtractPathOverride { get; set; }
         }

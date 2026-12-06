@@ -178,8 +178,8 @@ namespace VMCreate.Tests.GalleryTests
             Assert.IsFalse(new AutoRdpBackendResolveStep().IsApplicable(appliance, autoBackend));
             Assert.IsFalse(new InstallXrdpPostBootStep().IsApplicable(
                 appliance, new VmCustomizations { RdpBackend = RdpBackend.Xrdp }));
-            Assert.IsFalse(new InstallLamcoRdpStep().IsApplicable(
-                appliance, new VmCustomizations { RdpBackend = RdpBackend.Lamco }));
+            Assert.IsFalse(new InstallWayrdpRdpStep().IsApplicable(
+                appliance, new VmCustomizations { RdpBackend = RdpBackend.Wayrdp }));
             Assert.IsFalse(new RemoveAutomationUserStep().IsApplicable(appliance, autoBackend));
             Assert.IsFalse(new DisableSshStep().IsApplicable(appliance, autoBackend));
         }

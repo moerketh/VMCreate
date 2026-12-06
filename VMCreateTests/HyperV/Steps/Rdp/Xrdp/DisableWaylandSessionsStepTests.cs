@@ -148,13 +148,12 @@ namespace VMCreate.Tests.HyperV.Steps
         public void IsApplicable_TrueOnlyForXrdpBackend()
         {
             // Wayland sessions are disabled only for the xrdp/X11 default path;
-            // wayrdp and Lamco are Wayland-native and must keep them — hiding
+            // wayrdp is Wayland-native and must keep them — hiding
             // "hyprland.desktop" breaks uwsm autologin cold boot.
             Assert.IsTrue(_step.IsApplicable(null, null));
             Assert.IsTrue(_step.IsApplicable(new GalleryItem(), new VmCustomizations()));
             Assert.IsTrue(_step.IsApplicable(new GalleryItem(), new VmCustomizations { RdpBackend = RdpBackend.Xrdp }));
             Assert.IsTrue(_step.IsApplicable(new GalleryItem(), new VmCustomizations { RdpBackend = RdpBackend.None }));
-            Assert.IsFalse(_step.IsApplicable(new GalleryItem(), new VmCustomizations { RdpBackend = RdpBackend.Lamco }));
             Assert.IsFalse(_step.IsApplicable(new GalleryItem(), new VmCustomizations { RdpBackend = RdpBackend.Wayrdp }));
         }
     }

@@ -54,13 +54,6 @@ namespace VMCreate.Tests.GalleryTests
         }
 
         [TestMethod]
-        public void ConfigureXrdp_Shim_ReturnsFalseForLamco()
-        {
-            var c = new VmCustomizations { RdpBackend = RdpBackend.Lamco };
-            Assert.IsFalse(c.ConfigureXrdp);
-        }
-
-        [TestMethod]
         public void ConfigureXrdp_Shim_ReturnsFalseForNone()
         {
             var c = new VmCustomizations { RdpBackend = RdpBackend.None };
@@ -75,14 +68,6 @@ namespace VMCreate.Tests.GalleryTests
         }
 
         [TestMethod]
-        public void HasPreBootCustomizations_FalseForLamco()
-        {
-            // Lamco installs post-boot over SSH — it does not trigger the cloning-ISO boot cycle.
-            var c = new VmCustomizations { RdpBackend = RdpBackend.Lamco };
-            Assert.IsFalse(c.HasPreBootCustomizations);
-        }
-
-        [TestMethod]
         public void HasPreBootCustomizations_FalseForNone()
         {
             var c = new VmCustomizations { RdpBackend = RdpBackend.None };
@@ -92,8 +77,7 @@ namespace VMCreate.Tests.GalleryTests
         [TestMethod]
         public void ConfigureXrdp_Shim_ReturnsFalseForWayrdp()
         {
-            // wayrdp installs post-boot over SSH (same shape as Lamco) — it
-            // never enables the xrdp cloning-ISO path via the legacy shim.
+            // wayrdp installs post-boot over SSH — it never enables the xrdp cloning-ISO path via the legacy shim.
             var c = new VmCustomizations { RdpBackend = RdpBackend.Wayrdp };
             Assert.IsFalse(c.ConfigureXrdp);
         }
@@ -108,16 +92,21 @@ namespace VMCreate.Tests.GalleryTests
         }
 
         [TestMethod]
-        public void Wayrdp_IsNotResolvedFromAuto()
+        public void DefaultBackend_IsAuto()
         {
-            // Regression guard for the explicit-selection design: the Auto
-            // resolver only ever produces Lamco or Xrdp — wayrdp is a
-            // deliberate explicit opt-in, never an auto-nudged default. If a
-            // future change routes Auto→Wayrdp, the deploy-progress
-            // idempotence guard that keys on the lamco/xrdp card IDs
-            // would need revisiting too.
-            Assert.AreNotEqual(RdpBackend.Wayrdp, new VmCustomizations().RdpBackend,
-                "default must stay Auto, not Wayrdp");
+            Assert.AreEqual(RdpBackend.Auto, new VmCustomizations().RdpBackend);
+        }
+
+        [TestMethod]
+        public void StoredValues_NeverChange()
+        {
+            // User preferences store the number: a member's value must never
+            // move. 2 belonged to a removed backend and stays unused.
+            Assert.AreEqual(0, (int)RdpBackend.None);
+            Assert.AreEqual(1, (int)RdpBackend.Xrdp);
+            Assert.AreEqual(3, (int)RdpBackend.Wayrdp);
+            Assert.AreEqual(4, (int)RdpBackend.Auto);
+            Assert.IsFalse(System.Enum.IsDefined(typeof(RdpBackend), 2));
         }
     }
 }

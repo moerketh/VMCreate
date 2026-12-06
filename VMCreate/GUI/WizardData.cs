@@ -59,7 +59,6 @@ namespace VMCreate
 
             Customizations.RdpBackend = Preferences.RdpBackend;
             RdpBackendChosenByUser = false;
-            Customizations.ConsoleResolution = Preferences.DefaultConsoleResolution;
             Customizations.DnsMode = Preferences.DnsMode;
             Customizations.CustomNameservers = Preferences.CustomNameservers;
         }

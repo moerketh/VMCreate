@@ -81,18 +81,18 @@ namespace VMCreate.Tests.GalleryTests
                 "no desktop metapackages are installed for the headless option");
             Assert.IsTrue(string.IsNullOrEmpty(noDesktop.DisplayManager));
             Assert.AreEqual(0, noDesktop.EstimatedDownloadMb);
-            Assert.IsFalse(noDesktop.LamcoSupported,
-                "headless has no session for a Wayland-native Lamco RDP to capture");
+            Assert.IsFalse(noDesktop.WayrdpSupported,
+                "headless has no session for wayrdp to capture");
         }
 
         [TestMethod]
-        public void Xfce_ForcesX11_AndNoLamco()
+        public void Xfce_ForcesX11_AndNoWayrdp()
         {
             var xfce = _catalog.Options.Single(o => o.Id == "xfce");
             Assert.AreEqual(DesktopDisplayServer.X11Only, xfce.DisplayServer,
-                "Xfce is X11-only — RDP resolves to xorgxrdp, never Lamco");
-            Assert.IsFalse(xfce.LamcoSupported,
-                "Lamco is Wayland-native and cannot serve an X11 desktop");
+                "Xfce is X11-only — RDP resolves to xorgxrdp, never wayrdp");
+            Assert.IsFalse(xfce.WayrdpSupported,
+                "wayrdp is Wayland-native and cannot serve an X11 desktop");
             Assert.IsFalse(xfce.IsDefault);
             CollectionAssert.Contains(xfce.Packages.ToList(), "xfce4");
             CollectionAssert.Contains(xfce.Packages.ToList(), "lightdm");
@@ -101,16 +101,16 @@ namespace VMCreate.Tests.GalleryTests
         }
 
         [TestMethod]
-        public void WaylandDesktops_SupportLamco_ViaArchPacmanPackage()
+        public void WaylandDesktops_SupportWayrdp()
         {
-            // The Arch lineage is Lamco-capable (the fork pipeline ships an
-            // Arch pacman package installed via pacman -U), so KDE/GNOME —
-            // Wayland-default — carry LamcoSupported=true, matching Kali.
+            // wayrdp's KDE and GNOME backends are validated on BlackArch, so
+            // KDE/GNOME — Wayland-default — carry WayrdpSupported=true,
+            // matching Kali.
             foreach (var id in new[] { "kde", "gnome" })
             {
                 var option = _catalog.Options.Single(o => o.Id == id);
                 Assert.AreEqual(DesktopDisplayServer.WaylandDefault, option.DisplayServer, id);
-                Assert.IsTrue(option.LamcoSupported, $"{id} must support lamco on the Arch pacman lineage");
+                Assert.IsTrue(option.WayrdpSupported, $"{id} must be served by wayrdp");
                 Assert.IsFalse(option.IsDefault, $"{id} is not what the headless base ships");
                 Assert.IsTrue(option.Packages.Count > 0, $"{id} needs pacman packages/groups to install");
                 Assert.IsFalse(string.IsNullOrEmpty(option.DisplayManager), $"{id} needs a display manager to pin");

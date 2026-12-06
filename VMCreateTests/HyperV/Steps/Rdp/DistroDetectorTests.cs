@@ -8,7 +8,7 @@ namespace VMCreate.Tests.HyperV.Steps
 {
     /// <summary>
     /// Tests for <see cref="DistroDetector"/>, the runtime /etc/os-release
-    /// re-verification used as the Lamco install's distro gate. The
+    /// re-verification used as the wayrdp install's distro gate. The
     /// classification order matters: exact-ID checks must ALL run before
     /// ID_LIKE fallbacks (Parrot ships ID=parrot + ID_LIKE=debian and was
     /// previously misclassified as Debian).
@@ -56,7 +56,7 @@ namespace VMCreate.Tests.HyperV.Steps
             // Athena Arch reports either its own ID or plain arch; the Nix
             // variant reports athenaos (live airootfs and installed hosts
             // alike). Both candidate Arch identities must resolve to Arch,
-            // so either install path stays a runtime-gate away from Lamco.
+            // so either install path stays a runtime-gate away from wayrdp.
             Assert.AreEqual(LinuxDistro.Arch, DetectWith("ID=athena\n").result);
             Assert.AreEqual(LinuxDistro.Arch, DetectWith("ID=athena\nID_LIKE=arch\n").result);
             Assert.AreEqual(LinuxDistro.NixOs, DetectWith("ID=athenaos\n").result);
@@ -107,8 +107,8 @@ namespace VMCreate.Tests.HyperV.Steps
         public async Task DetectAsync_CommandThrows_ReturnsNullNotUnknown()
         {
             // Transport failures (ssh dropped, timeout) produce NO verdict —
-            // null — which InstallLamcoRdpStep distinguishes from Unknown
-            // (guest answered but is genuinely not a Lamco distro). A
+            // null — which InstallWayrdpRdpStep distinguishes from Unknown
+            // (guest answered but is genuinely not a supported distro). A
             // swallowed transport error previously masqueraded as "guest
             // reports an unsupported distro".
             var shell = new Mock<IGuestShell>();
@@ -122,68 +122,68 @@ namespace VMCreate.Tests.HyperV.Steps
         }
 
         [TestMethod]
-        public async Task InstallLamcoStep_RuntimeDistroMismatch_AbortsBeforeCopy()
+        public async Task InstallWayrdpStep_RuntimeDistroMismatch_AbortsBeforeCopy()
         {
             // The gallery hint is a HINT; the actual guest wins. An
             // rpm-family guest claiming Debian metadata must abort the
-            // Lamco install before any package staging.
-            var step = new InstallLamcoRdpStep();
+            // wayrdp install before any package staging.
+            var step = new InstallWayrdpRdpStep();
             var shell = new Mock<IGuestShell>();
             shell.Setup(s => s.VmName).Returns("TestVM");
             shell.Setup(s => s.RunCommandAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                  .ReturnsAsync("ID=fedora\nID_LIKE=rhel\n");
             shell.Setup(s => s.RunCommandAsync(It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-                 .ReturnsAsync("LAMCO_RESULT=ok");
-            var logger = new Mock<ILogger<InstallLamcoRdpStep>>();
+                 .ReturnsAsync("WAYRDP_RESULT=ok");
+            var logger = new Mock<ILogger<InstallWayrdpRdpStep>>();
             var item = new GalleryItem { LinuxDistro = LinuxDistro.Debian, InitialUsername = "user" };
 
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                step.ExecuteAsync(shell.Object, item, new VmCustomizations { RdpBackend = RdpBackend.Lamco }, logger.Object, CancellationToken.None));
+                step.ExecuteAsync(shell.Object, item, new VmCustomizations { RdpBackend = RdpBackend.Wayrdp }, logger.Object, CancellationToken.None));
 
             shell.Verify(s => s.CopyContentAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never,
                 "a runtime distro mismatch must abort before the script is copied");
         }
 
         [TestMethod]
-        public async Task InstallLamcoStep_TransportFailureOnFirstRead_RetriesDetectionAndProceeds()
+        public async Task InstallWayrdpStep_TransportFailureOnFirstRead_RetriesDetectionAndProceeds()
         {
             // A first-read ssh hiccup is NOT a distro verdict: the step
             // retries once, and a successful second read lets the install
             // continue rather than misreporting a supported guest as
             // unsupported.
-            var step = new InstallLamcoRdpStep();
+            var step = new InstallWayrdpRdpStep();
             var shell = new Mock<IGuestShell>();
             shell.Setup(s => s.VmName).Returns("TestVM");
             shell.SetupSequence(s => s.RunCommandAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                  .ThrowsAsync(new System.IO.IOException("ssh dropped"))
                  .ReturnsAsync("ID=parrot\n");
             shell.Setup(s => s.RunCommandAsync(It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-                 .ReturnsAsync("LAMCO_RESULT=ok");
-            var logger = new Mock<ILogger<InstallLamcoRdpStep>>();
+                 .ReturnsAsync("WAYRDP_RESULT=ok");
+            var logger = new Mock<ILogger<InstallWayrdpRdpStep>>();
             var item = new GalleryItem { LinuxDistro = LinuxDistro.Parrot, InitialUsername = "user" };
 
-            await step.ExecuteAsync(shell.Object, item, new VmCustomizations { RdpBackend = RdpBackend.Lamco }, logger.Object, CancellationToken.None);
+            await step.ExecuteAsync(shell.Object, item, new VmCustomizations { RdpBackend = RdpBackend.Wayrdp }, logger.Object, CancellationToken.None);
 
             shell.Verify(s => s.CopyContentAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once,
                 "detection transport error was retried and answered — install should proceed");
         }
 
         [TestMethod]
-        public async Task InstallLamcoStep_PersistentTransportFailure_ReportsTransportNotDistro()
+        public async Task InstallWayrdpStep_PersistentTransportFailure_ReportsTransportNotDistro()
         {
             // Two failed reads mean the guest was never actually queried —
             // the error must say "transport failure", not claim the guest
             // reported an incompatible distro.
-            var step = new InstallLamcoRdpStep();
+            var step = new InstallWayrdpRdpStep();
             var shell = new Mock<IGuestShell>();
             shell.Setup(s => s.VmName).Returns("TestVM");
             shell.Setup(s => s.RunCommandAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                  .ThrowsAsync(new System.IO.IOException("ssh dropped"));
-            var logger = new Mock<ILogger<InstallLamcoRdpStep>>();
+            var logger = new Mock<ILogger<InstallWayrdpRdpStep>>();
             var item = new GalleryItem { LinuxDistro = LinuxDistro.Parrot, InitialUsername = "user" };
 
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                step.ExecuteAsync(shell.Object, item, new VmCustomizations { RdpBackend = RdpBackend.Lamco }, logger.Object, CancellationToken.None));
+                step.ExecuteAsync(shell.Object, item, new VmCustomizations { RdpBackend = RdpBackend.Wayrdp }, logger.Object, CancellationToken.None));
 
             StringAssert.Contains(ex.Message, "ssh transport failure, not a distro verdict");
             shell.Verify(s => s.CopyContentAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never,

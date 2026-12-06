@@ -31,7 +31,7 @@ It replaces Hyper-V **Quick Create** with a gallery you'll actually want to use.
 | Unpack `.7z` / `.xz` / `.zst`, convert QCOW2 / VMDK / OVA to VHDX | Handles every common format and converts it for you |
 | Fix a BIOS-only disk so it boots as a Gen 2 UEFI VM | Migrates MBR → GPT so the VM boots under Gen 2 |
 | Get networking, SSH and Hyper-V integration working in the guest | Configures the guest after first boot, then **restores distribution defaults** |
-| Fight with Enhanced Session / RDP (and Wayland) | Detects X11 vs Wayland and installs a matching RDP backend (xRDP, Lamco, or WayRDP) |
+| Fight with Enhanced Session / RDP (and Wayland) | Detects X11 vs Wayland and installs a matching RDP backend (xRDP or WayRDP) |
 | Copy your Hack The Box VPN config into the VM | With your HTB App Token in Settings, imports your assigned **Labs / Starting Point / Fortresses** VPN servers into NetworkManager |
 | Set the timezone, CPU, memory, disk size | Syncs the timezone and applies sensible defaults that you can override |
 
@@ -119,7 +119,7 @@ Many of these distributions aren't designed or supported by their maintainers to
 ## Licensing
 
 VMCreate is **MIT-licensed** and bundles no third-party RDP software.
-The optional **Lamco RDP Server** backend is downloaded at deploy time and is licensed under **BSL 1.1**: free on a single VM, for non-profits, and for non-commercial education or research. Commercial use on multiple VMs requires a license from [lamco.ai](https://lamco.ai). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+The **wayrdp** backend, used for Wayland desktops, is MIT-licensed and downloaded at deploy time. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 <details>
 <summary><b>Building from source</b></summary>

@@ -4,7 +4,7 @@ namespace VMCreate
 {
     /// <summary>
     /// Validates Linux usernames before they are substituted into guest
-    /// scripts (e.g. <c>__AUTOLOGIN_USER__</c> in the Lamco provisioning).
+    /// scripts (e.g. <c>__AUTOLOGIN_USER__</c> in the wayrdp provisioning).
     /// <para>
     /// The substituted values flow into double-quoted assignments in
     /// root-run bash scripts, and the gallery field can be sourced from

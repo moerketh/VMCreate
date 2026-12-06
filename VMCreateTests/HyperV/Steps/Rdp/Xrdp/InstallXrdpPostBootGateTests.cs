@@ -291,7 +291,7 @@ echo ""__INI=$(grep -m1 '^port=' /etc/xrdp/xrdp.ini || echo none)""
 
         private static string LoadEmbeddedScript(string scriptFileName)
         {
-            var assembly = typeof(global::VMCreate.InstallLamcoRdpStep).Assembly;
+            var assembly = typeof(global::VMCreate.InstallWayrdpRdpStep).Assembly;
             string suffix = "." + scriptFileName;
             foreach (var name in assembly.GetManifestResourceNames())
             {

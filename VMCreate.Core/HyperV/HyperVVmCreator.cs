@@ -59,7 +59,7 @@ namespace VMCreate
                 // The orchestrator reports failures via VmDeploymentResult (it catches
                 // internally and returns success:false) — it does NOT throw. Returning
                 // a fabricated success here would mask real deployment failures: the
-                // 2026-08-26 rollout failed in InstallLamcoRdpStep yet the GUI showed
+                // 2026-08-26 rollout failed in an RDP install step yet the GUI showed
                 // a green "created successfully" card because this return used to
                 // ignore the orchestrator's result.
                 VmDeploymentResult result = await _orchestrator.DeployAsync(

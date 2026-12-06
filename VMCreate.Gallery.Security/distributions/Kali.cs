@@ -105,7 +105,7 @@ namespace VMCreate.Gallery
                     LinuxDistro = LinuxDistro.Kali,
                     // Kali's Hyper-V images ship a uid-1000 desktop user named
                     // 'kali' with the matching default password (toor is the
-                    // legacy root alias). InstallLamcoRdpStep substitutes the
+                    // legacy root alias). InstallWayrdpRdpStep substitutes the
                     // username into the root-run install script and
                     // EnableGraphicalAutologinStep needs it to configure the DM —
                     // a blank field previously collapsed every user-unit path

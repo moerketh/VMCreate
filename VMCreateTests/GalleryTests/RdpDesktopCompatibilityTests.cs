@@ -27,13 +27,6 @@ namespace VMCreate.Tests.GalleryTests
         }
 
         [TestMethod]
-        public void Lamco_OnlyOnLamcoCapableDesktops()
-        {
-            Assert.IsNotNull(Check(Kali(), RdpBackend.Lamco, null), "stock Xfce is X11-only");
-            Assert.IsNull(Check(Kali(), RdpBackend.Lamco, "gnome"));
-        }
-
-        [TestMethod]
         public void AutoAndNone_AlwaysValid()
         {
             foreach (var desktop in new[] { null, "xfce", "kde", "gnome" })

@@ -7,15 +7,14 @@ namespace VMCreate
 {
     /// <summary>
     /// Enables graphical autologin on the guest VM while keeping Wayland enabled,
-    /// so the Lamco RDP Server (which shares an existing Wayland session) has a
-    /// live desktop session to attach to at boot.
+    /// so wayrdp (which shares a live Wayland session) has a desktop session
+    /// to attach to at boot.
     /// <para>
-    /// This is the Lamco counterpart to the autologin handling in
-    /// <see cref="ForceX11Step"/>: when xrdp is selected, autologin is deliberately
-    /// disabled so display :0 sits at the greeter and xrdp owns the session on
-    /// :10 (avoiding a dual-session D-Bus reboot hang). Lamco, by contrast, shares
-    /// the user's own Wayland session via XDG Desktop Portal + PipeWire, so it
-    /// needs the user logged in at the console — hence autologin ON.
+    /// The counterpart to the autologin handling in <see cref="ForceX11Step"/>:
+    /// when xrdp is selected, autologin is deliberately disabled so display :0
+    /// sits at the greeter and xrdp owns the session on :10 (avoiding a
+    /// dual-session D-Bus reboot hang). wayrdp needs the user logged in at the
+    /// console instead, hence autologin ON.
     /// </para>
     /// <para>
     /// Detects the active display manager at runtime (GDM, SDDM, LightDM, or
@@ -26,17 +25,9 @@ namespace VMCreate
     /// <c>WaylandEnable</c> (Wayland stays on, unlike the xrdp path).
     /// </para>
     /// <para>
-    /// Also adds the user to the <c>render</c> and <c>video</c> groups so PipeWire
-    /// and VA-API hardware encoding can access GPU devices, and enables
-    /// <c>loginctl enable-linger</c> so the user's systemd services (including the
-    /// Lamco user unit) start at boot without an interactive SSH login.
-    /// </para>
-    /// <para>
-    /// Runs at Order 238, after the backend install step (Lamco 235 /
-    /// wayrdp 237) and before the xrdp block (240-270, which is skipped for
-    /// both Wayland-native backends). Safe no-op when no display manager or
-    /// Wayland session is present. Applicable to Lamco AND wayrdp: both keep
-    /// Wayland and share a ready graphical session through PipeWire capture.
+    /// Runs at Order 238, after the wayrdp install step (237) and before the
+    /// xrdp block (240-270, which is skipped for wayrdp). Safe no-op when no
+    /// display manager or Wayland session is present.
     /// </para>
     /// </summary>
     public class EnableGraphicalAutologinStep : ICustomizationStep, IStepDisplayInfo
@@ -52,8 +43,7 @@ namespace VMCreate
         public string DeployIconName => "Person24";
 
         public bool IsApplicable(GalleryItem? item, VmCustomizations? customizations)
-            => (customizations?.RdpBackend == RdpBackend.Lamco && item.SupportsLamco())
-            || (customizations?.RdpBackend == RdpBackend.Wayrdp && item.SupportsWayrdp());
+            => customizations?.RdpBackend == RdpBackend.Wayrdp && item.SupportsWayrdp();
 
         public async Task ExecuteAsync(IGuestShell shell, GalleryItem item, VmCustomizations customizations, ILogger logger, CancellationToken ct)
         {
@@ -78,33 +68,12 @@ namespace VMCreate
 
             logger.LogInformation("Enabling graphical Wayland autologin for user '{User}' on VM {VMName}", autologinUser, shell.VmName);
 
-            // Console resolution originates from the machine-level settings
-            // file and is substituted host-side into this root-run script's
-            // sed replacements, config heredocs and log lines — shape-validate
-            // it on the host first, the same trust boundary as the username
-            // above. Replaced unconditionally: the wayrdp branch references
-            // the resolution in its skip message too.
-            if (!ConsoleResolutionValidator.TryGetTokenValues(customizations?.ConsoleResolution,
-                    out string consoleMode, out string consoleWidth, out string consoleHeight, out string consoleRateXml))
-            {
-                throw new InvalidOperationException(
-                    $"Console resolution '{customizations?.ConsoleResolution}' is not a valid Width x Height @ Rate value (e.g. 1920x1080@60). " +
-                    "Refusing to substitute it into a root-run script (the value can be hand-edited into settings.json).");
-            }
-
             string script = ScriptResourceLoader.Load("enable_autologin.sh")
-                .Replace("__AUTOLOGIN_USER__", autologinUser)
-                .Replace("__RDP_BACKEND__", customizations?.RdpBackend == RdpBackend.Wayrdp
-                    ? "wayrdp"
-                    : "lamco")
-                .Replace("__CONSOLE_RESOLUTION__", consoleMode)
-                .Replace("__CONSOLE_W__", consoleWidth)
-                .Replace("__CONSOLE_H__", consoleHeight)
-                .Replace("__CONSOLE_RATE_XML__", consoleRateXml);
+                .Replace("__AUTOLOGIN_USER__", autologinUser);
 
             // /tmp hardening: unpredictable path (host-generated GUID) +
-            // root:0700 before execution — see InstallLamcoRdpStep for the
-            // TOCTOU rationale. Predictable paths in a world-writable
+            // root:0700 before execution, so a local user cannot swap the
+            // file between copy and run (TOCTOU). Predictable paths in a world-writable
             // directory are root code execution for a local attacker.
             string guestScript = $"/tmp/enable_autologin_{Guid.NewGuid():N}.sh";
             await shell.CopyContentAsync(script, guestScript, ct);

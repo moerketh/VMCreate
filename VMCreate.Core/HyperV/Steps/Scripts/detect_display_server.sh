@@ -5,10 +5,9 @@ set -o pipefail
 # RDP backend is installed. Answers one question: would a fresh graphical
 # login on this guest land on a Wayland session?
 #
-#   yes → the Wayland-native Lamco RDP Server is a candidate
-#         (AutoRdpBackendResolveStep additionally requires a Lamco-capable
-#          distro — Debian-family deb or Arch-family pacman — before
-#          committing to it)
+#   yes → wayrdp is a candidate (AutoRdpBackendResolveStep additionally
+#         requires a desktop and distro wayrdp is validated on: sections
+#         5-7 report Plasma, GNOME and Hyprland)
 #   no  → xrdp (X11) is the only workable backend
 #
 # This is deliberately a STATIC capability check of the installed desktop
@@ -72,7 +71,7 @@ esac
 # SDDM (KDE's display manager; stock on Parrot KDE, Debian KDE, Kali KDE)
 # does not participate in the x-session-manager alternative, so stock
 # Plasma 6 guests matched nothing in section 2 and fell through to the
-# x11 verdict — losing the Lamco path entirely.
+# x11 verdict — losing the wayrdp path entirely.
 # What a fresh graphical login lands on under SDDM: the greeter preselects
 # the Session= pinned in /etc/sddm.conf (or /etc/sddm.conf.d/*.conf, which
 # override it — SDDM reads conf.d in alphabetical order, later wins); with
@@ -146,8 +145,8 @@ if [ "$verdict" = "x11" ] && { command -v gdm3 || command -v gdm; } >/dev/null 2
 fi
 
 # -- 5. Is the Wayland default KDE Plasma? (wayrdp's KDE backend) -----------
-# AutoRdpBackendResolveStep prefers wayrdp over Lamco on Plasma 6.3+ (Kali,
-# Parrot). Plasma is the default when the session-manager slot names
+# AutoRdpBackendResolveStep picks wayrdp on Plasma 6.3+ (Kali, Parrot,
+# BlackArch). Plasma is the default when the session-manager slot names
 # startplasma (Kali after a KDE switch: startplasma-wayland; stock Parrot:
 # startplasma-x11, overridden to Wayland by its unpinned SDDM above) and the
 # Plasma Wayland session is installed. The KWin version comes from the
@@ -173,7 +172,7 @@ if [ "$verdict" = "wayland" ] && [ -f /usr/share/wayland-sessions/plasma.desktop
 fi
 
 # -- 6. Is the Wayland default GNOME? (wayrdp's GNOME backend) ---------------
-# AutoRdpBackendResolveStep prefers wayrdp over Lamco on GNOME 50+ (Kali).
+# AutoRdpBackendResolveStep picks wayrdp on GNOME 50+ (Kali, BlackArch).
 # GNOME is the default when no Plasma default was found above, the GNOME
 # Wayland session is installed, and the session-manager slot names
 # gnome-session (Kali after a GNOME switch) or nothing (GDM picks GNOME).
@@ -199,7 +198,7 @@ if [ "$verdict" = "wayland" ] && [ -z "${kwin_ver:-}" ] \
 fi
 
 # -- 7. Is the Wayland default Hyprland? (wayrdp's wlroots backend) ----------
-# AutoRdpBackendResolveStep prefers wayrdp over Lamco on Omarchy images.
+# AutoRdpBackendResolveStep picks wayrdp on Omarchy images.
 # Hyprland counts when no Plasma or GNOME default was found above, a
 # Wayland session starts Hyprland (Omarchy pins its uwsm session in SDDM up
 # to 4.5; 4.6 logs in through greetd with no X11 session, see 3b),

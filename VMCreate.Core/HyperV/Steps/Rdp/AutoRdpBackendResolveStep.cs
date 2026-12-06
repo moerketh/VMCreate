@@ -22,29 +22,24 @@ namespace VMCreate
     /// step decides post-boot:
     /// </para>
     /// <list type="bullet">
-    /// <item><b>Wayland default + Lamco-capable distro</b> (Debian-family
-    /// deb or Arch-family pacman package) →
-    /// <see cref="RdpBackend.Lamco"/> (Wayland-native; the right tool) —
-    /// except <b>KDE Plasma 6.3+ on Kali or Parrot</b> (the detection script's
-    /// <c>RDP_PLASMA</c> line), which resolves to <see cref="RdpBackend.Wayrdp"/>:
-    /// the project's own server, validated there. Applies to a switched
-    /// desktop as well (Kali → KDE). Likewise <b>GNOME 50+ on Kali</b> (the
-    /// <c>RDP_GNOME</c> line) resolves to wayrdp's GNOME backend, and
-    /// <b>Hyprland on an Omarchy image</b> (the <c>RDP_HYPRLAND</c> line) to
-    /// its wlroots backend.</item>
+    /// <item><b>A Wayland desktop wayrdp serves</b> →
+    /// <see cref="RdpBackend.Wayrdp"/>: <b>KDE Plasma 6.3+</b> (the detection
+    /// script's <c>RDP_PLASMA</c> line) or <b>GNOME 50+</b> (<c>RDP_GNOME</c>)
+    /// on a distro wayrdp is validated on, and <b>Hyprland on an Omarchy
+    /// image</b> (<c>RDP_HYPRLAND</c>, the wlroots backend). Applies to a
+    /// switched desktop as well (Kali → KDE).</item>
     /// <item><b>Nix-family distro</b> (NixOS / Athena Nix — detected at
     /// runtime) → <see cref="RdpBackend.None"/>: no installable backend
     /// exists there (post-boot installs through a package manager are
-    /// structurally impossible on Nix; the fork pipeline ships no nix
-    /// package), so xrdp is NOT a fallback for these guests. The deployment
+    /// structurally impossible on Nix), so xrdp is NOT a fallback for these guests. The deployment
     /// deliberately ends without RDP (console/SSH only) with a loud
     /// warning, and <see cref="InstallXrdpPostBootStep"/> is gated off
     /// NixOs items for the same reason.</item>
     /// <item><b>Switched to a Wayland desktop</b>
     /// (<see cref="VmCustomizations.SwitchedDesktopDisplayServer"/>, set by
-    /// <see cref="DesktopSwitchStep"/>) → <see cref="RdpBackend.Lamco"/> on a
-    /// Lamco-capable distro, else <see cref="RdpBackend.None"/> with a
-    /// warning. Never xrdp, whatever detection reports.</item>
+    /// <see cref="DesktopSwitchStep"/>) that wayrdp cannot serve →
+    /// <see cref="RdpBackend.None"/> with a warning. Never xrdp, whatever
+    /// detection reports.</item>
     /// <item><b>Anything else</b> → <see cref="RdpBackend.Xrdp"/>, and
     /// <see cref="InstallXrdpPostBootStep"/> (order 236) backfills the
     /// install that the skipped chroot step would have done.</item>
@@ -146,14 +141,12 @@ namespace VMCreate
                     shell.VmName, ex.Message);
             }
 
-            // ── 2. Confirm a Lamco-capable distro (runtime re-verification) ──
-            // Lamco support is gated on the fork pipeline's pinned Debian
-            // deb / Arch pacman package; the gallery hint is not
-            // trusted. DetectAsync distinguishes a verdict (Unknown = guest
-            // answered, not Lamco-capable) from no-verdict (null = SSH read
-            // failed; one retry for a transport hiccup). A no-verdict guest
-            // routes to xrdp with a loud warning — Lamco would have no
-            // business on a guest we cannot even read.
+            // ── 2. Read the distro (runtime re-verification) ─────────────
+            // wayrdp is only chosen for a distro the guest itself reports;
+            // the gallery hint is not trusted. DetectAsync distinguishes a
+            // verdict (Unknown = guest answered, unclassified) from
+            // no-verdict (null = SSH read failed; one retry for a transport
+            // hiccup). A no-verdict guest routes to xrdp with a loud warning.
             LinuxDistro? detected = null;
             try
             {
@@ -182,58 +175,30 @@ namespace VMCreate
             if (detected is null)
             {
                 logger.LogWarning(
-                    "Auto-select RDP backend: /etc/os-release unreadable on VM {VMName} after two attempts — cannot confirm a Lamco-capable distro. Resolving to xrdp; InstallXrdpPostBootStep will install it.",
+                    "Auto-select RDP backend: /etc/os-release unreadable on VM {VMName} after two attempts — cannot confirm a wayrdp-capable distro. Resolving to xrdp; InstallXrdpPostBootStep will install it.",
                     shell.VmName);
             }
-            else if (detected == LinuxDistro.Unknown || !detected.Value.SupportsLamco())
-            {
-                logger.LogInformation(
-                    "Auto-select RDP backend: VM {VMName} reports distro '{Distro}' — not Lamco-capable (no pinned fork package for this lineage). Lamco is excluded regardless of display server.",
-                    shell.VmName, detected.Value);
-            }
-
-            bool lamcoCandidate = detected is not null
-                && detected != LinuxDistro.Unknown
-                && detected.Value.SupportsLamco();
 
             // ── 3. Verdict ────────────────────────────────────────────────
             // A switch to a Wayland desktop (KDE, GNOME) never lands on xrdp:
             // xrdp there means forcing the desktop onto X11, and GNOME 49+
-            // has no X11 session at all. Lamco when the distro can take it —
-            // the gallery hint stands in when the guest could not be read —
-            // otherwise no RDP backend rather than a broken one.
+            // has no X11 session at all. wayrdp when it can serve the
+            // desktop, otherwise no RDP backend rather than a broken one.
             bool switchedToWayland = customizations.SwitchedDesktopDisplayServer is { } switched
                 && switched != DesktopDisplayServer.X11Only;
+            bool waylandDesktop = switchedToWayland || displayServer == "wayland";
 
-            RdpBackend resolved;
-            if (detected == LinuxDistro.NixOs)
-            {
-                resolved = RdpBackend.None;
-            }
-            else if (switchedToWayland)
-            {
-                resolved = lamcoCandidate || (detected is null && item.SupportsLamco())
-                    ? RdpBackend.Lamco
-                    : RdpBackend.None;
-            }
-            else
-            {
-                resolved = displayServer == "wayland" && lamcoCandidate
-                    ? RdpBackend.Lamco
-                    : RdpBackend.Xrdp;
-            }
-
-            // KDE Plasma 6.3+ on Kali / Parrot: wayrdp instead of Lamco. Only
-            // a detected distro counts (not the gallery hint), and only a
-            // Plasma the detection script actually found: wayrdp refuses an
-            // older KWin at startup, which would leave the VM without RDP.
-            bool wayrdpKde = resolved == RdpBackend.Lamco
+            // KDE Plasma 6.3+ on a validated distro. Only a detected distro
+            // counts (not the gallery hint), and only a Plasma the detection
+            // script actually found: wayrdp refuses an older KWin at startup,
+            // which would leave the VM without RDP.
+            bool wayrdpKde = waylandDesktop
                 && detected is { } d && d.SupportsWayrdpKde()
                 && plasma is { } p && p.CompareTo(WayrdpMinPlasma) >= 0;
-            // GNOME 50+ on Kali: wayrdp's GNOME backend (Mutter virtual
-            // monitor). Same rules: detected distro only, and a GNOME version
-            // the script actually read — wayrdp refuses older GNOME at startup.
-            bool wayrdpGnome = !wayrdpKde && resolved == RdpBackend.Lamco
+            // GNOME 50+ on a validated distro: wayrdp's GNOME backend (Mutter
+            // virtual monitor). Same rules: detected distro only, and a GNOME
+            // version the script actually read.
+            bool wayrdpGnome = !wayrdpKde && waylandDesktop
                 && detected is { } dg && dg.SupportsWayrdpGnome()
                 && gnome is { } g && g.CompareTo(WayrdpMinGnome) >= 0;
             // Hyprland on an Omarchy image: wayrdp's wlroots backend, the
@@ -242,18 +207,26 @@ namespace VMCreate
             // omarchy tag: InstallWayrdpRdpStep only serves Hyprland on
             // Omarchy images, so anything else would end without RDP.
             bool wayrdpHyprland = !wayrdpKde && !wayrdpGnome && !switchedToWayland
-                && resolved == RdpBackend.Lamco
+                && displayServer == "wayland"
                 && hyprland is not null
                 && item.HasTag("omarchy") && item.SupportsWayrdp()
                 && detected is { } dh && dh.SupportsWayrdp();
-            if (wayrdpKde || wayrdpGnome || wayrdpHyprland)
+
+            RdpBackend resolved;
+            if (detected == LinuxDistro.NixOs)
+                resolved = RdpBackend.None;
+            else if (wayrdpKde || wayrdpGnome || wayrdpHyprland)
                 resolved = RdpBackend.Wayrdp;
+            else if (switchedToWayland)
+                resolved = RdpBackend.None;
+            else
+                resolved = RdpBackend.Xrdp;
 
             // ── 4. Mutate the shared customizations IN PLACE ──────────────
             // The in-place mutation is the whole point: the deploy-progress
-            // view model and every later step (InstallLamcoRdpStep 235,
-            // InstallXrdpPostBootStep 236, the xrdp block 240+ gating on
-            // !Lamco) read this same instance. The progress card for the
+            // view model and every later step (InstallXrdpPostBootStep 236,
+            // InstallWayrdpRdpStep 237, the xrdp block 240+ gating on
+            // !Wayrdp) read this same instance. The progress card for the
             // chosen branch is inserted when the next step reports in
             // (DeploymentProgressPresenter calls EnsureResolvedRdpBackendPhases
             // on every post-boot step report).
@@ -277,32 +250,28 @@ namespace VMCreate
                     "Auto-select RDP backend: VM {VMName} runs Hyprland {Version} on {Distro} (Omarchy). Selected: WAYRDP (wlroots backend).",
                     shell.VmName, hyprland, detected!.Value);
             }
-            else if (switchedToWayland)
-            {
-                if (resolved == RdpBackend.Lamco && displayServer != "wayland")
-                    logger.LogWarning(
-                        "Auto-select RDP backend: VM {VMName} was switched to a Wayland desktop, but detection reported '{DisplayServer}'. Selected: LAMCO RDP SERVER anyway — xrdp cannot serve a Wayland desktop.",
-                        shell.VmName, displayServer ?? "nothing");
-                else if (resolved == RdpBackend.Lamco)
-                    logger.LogInformation(
-                        "Auto-select RDP backend: VM {VMName} was switched to a Wayland desktop. Selected: LAMCO RDP SERVER.",
-                        shell.VmName);
-                else
-                    logger.LogWarning(
-                        "Auto-select RDP backend: VM {VMName} was switched to a Wayland desktop, but the distro ('{Distro}') cannot run the Lamco RDP Server, and xrdp cannot serve a Wayland desktop. Selected: NONE — the VM is deployed console/SSH only.",
-                        shell.VmName, detected?.ToString() ?? "unreadable");
-            }
-            else if (resolved == RdpBackend.Lamco)
-            {
-                logger.LogInformation(
-                    "Auto-select RDP backend: VM {VMName} uses a Wayland session by default and runs {Distro} (Lamco-capable). Selected: LAMCO RDP SERVER.",
-                    shell.VmName, detected!.Value);
-            }
             else if (resolved == RdpBackend.None && detected == LinuxDistro.NixOs)
             {
                 logger.LogWarning(
-                    "Auto-select RDP backend: VM {VMName} runs {Distro} (NixOS / Athena Nix). Selected: NONE — no installable RDP backend exists on the nix store (package-manager post-boot installs are structurally impossible; the fork pipeline ships no nix package; xrdp cannot be installed either). The VM is deployed console/SSH only; pick another distro if RDP is required.",
+                    "Auto-select RDP backend: VM {VMName} runs {Distro} (NixOS / Athena Nix). Selected: NONE — no installable RDP backend exists on the nix store (package-manager post-boot installs are structurally impossible; xrdp cannot be installed either). The VM is deployed console/SSH only; pick another distro if RDP is required.",
                     shell.VmName, detected!.Value);
+            }
+            else if (switchedToWayland)
+            {
+                logger.LogWarning(
+                    "Auto-select RDP backend: VM {VMName} was switched to a Wayland desktop that wayrdp cannot serve on '{Distro}' (KDE Plasma {Plasma}, GNOME {Gnome}), and xrdp cannot serve a Wayland desktop. Selected: NONE — the VM is deployed console/SSH only.",
+                    shell.VmName, detected?.ToString() ?? "unreadable",
+                    plasma is { } sp ? $"{sp.Major}.{sp.Minor}" : "not found",
+                    gnome is { } sg ? sg.Major.ToString(System.Globalization.CultureInfo.InvariantCulture) : "not found");
+            }
+            else if (displayServer == "wayland")
+            {
+                logger.LogWarning(
+                    "Auto-select RDP backend: VM {VMName} defaults to a Wayland desktop that wayrdp does not serve on '{Distro}' (KDE Plasma {Plasma}, GNOME {Gnome}, Hyprland {Hyprland}). Selected: XRDP — the desktop runs on X11 for remote sessions.",
+                    shell.VmName, detected?.ToString() ?? "unreadable",
+                    plasma is { } wp ? $"{wp.Major}.{wp.Minor}" : "not found",
+                    gnome is { } wg ? wg.Major.ToString(System.Globalization.CultureInfo.InvariantCulture) : "not found",
+                    hyprland ?? "not found");
             }
             else
             {

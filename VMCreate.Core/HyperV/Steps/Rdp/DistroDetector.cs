@@ -9,8 +9,8 @@ namespace VMCreate
     /// customization steps at execution time (the pre-deployment UI gates on the
     /// <see cref="GalleryItem.LinuxDistro"/> metadata hint instead, since no shell
     /// exists yet on the customization page). Each call re-queries the guest;
-    /// there is no cross-step cache (only InstallLamcoRdpStep uses this today,
-    /// once per deployment).
+    /// there is no cross-step cache (the Auto resolver and the wayrdp install
+    /// each read it once per deployment).
     /// </summary>
     public static class DistroDetector
     {
@@ -19,7 +19,7 @@ namespace VMCreate
         /// <c>ID_LIKE</c> to a <see cref="LinuxDistro"/>. Returns
         /// <see cref="LinuxDistro.Unknown"/> when the guest is reachable and
         /// answers, but its release file is missing, empty, or names an
-        /// unclassified distro (a genuine "not a Lamco distro" verdict).
+        /// unclassified distro (a genuine "not a supported distro" verdict).
         /// Returns <see langword="null"/> when the read itself failed — the
         /// command threw (SSH transport error, timeout) — meaning detection
         /// produced NO verdict and callers must not treat the result as a

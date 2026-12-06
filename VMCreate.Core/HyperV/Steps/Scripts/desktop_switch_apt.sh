@@ -322,10 +322,10 @@ if [ "$DESKTOP_DISPLAY_SERVER" = "wayland" ]; then
     # The image's stock xrdp (Kali ships it enabled) cannot serve a Wayland
     # desktop: a login starts the new desktop nested on xrdp's own X server.
     # Live: Enhanced Session reached it during a post-boot switch, and the
-    # orphaned session (it outlives a stopped xrdp) wedged the Lamco
-    # install's kscreen-doctor. A Wayland desktop's backend is Lamco or none
-    # (the front ends and the deployment refuse xrdp), so the stock xrdp
-    # goes dark here; the Lamco install takes vsock:3389 later.
+    # orphaned session (it outlives a stopped xrdp) wedged the RDP
+    # install. A Wayland desktop's backend is wayrdp or none (the front
+    # ends and the deployment refuse xrdp), so the stock xrdp goes dark
+    # here; the wayrdp install takes vsock:3389 later.
     for unit in xrdp.service xrdp-sesman.service; do
         [ "$(systemctl is-enabled "$unit" 2>/dev/null)" = "enabled" ] || continue
         if systemctl disable "$unit" 2>&1; then

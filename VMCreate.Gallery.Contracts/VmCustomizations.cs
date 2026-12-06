@@ -69,13 +69,13 @@ namespace VMCreate
         /// The RDP server backend to install on Linux guests. Default is
         /// <see cref="RdpBackend.Auto"/>: no backend is guessed statically —
         /// a detection step resolves <see cref="RdpBackend.Auto"/> to a concrete
-        /// backend (<see cref="RdpBackend.Lamco"/>, <see cref="RdpBackend.Xrdp"/>,
+        /// backend (<see cref="RdpBackend.Wayrdp"/>, <see cref="RdpBackend.Xrdp"/>,
         /// or <see cref="RdpBackend.None"/> for Nix-family guests, which have
         /// no installable RDP backend) at deployment time, after the guest is
         /// reachable over SSH (see <c>AutoRdpBackendResolveStep</c>). When set to
-        /// <see cref="RdpBackend.Lamco"/>, the Wayland-disable / X11-force steps
-        /// are skipped (Lamco is Wayland-native) and graphical autologin is
-        /// enabled instead so Lamco has a live session to share. When set to
+        /// <see cref="RdpBackend.Wayrdp"/>, the Wayland-disable / X11-force steps
+        /// are skipped (wayrdp is Wayland-native) and graphical autologin is
+        /// enabled instead so wayrdp has a live session to share. When set to
         /// <see cref="RdpBackend.Xrdp"/>, xrdp is pre-installed via the cloning-ISO
         /// chroot and Wayland is disabled for maximum compatibility.
         /// </summary>
@@ -89,7 +89,7 @@ namespace VMCreate
         /// persisted settings, KVP sender, ISO-boot trigger, deploy UI) without
         /// requiring them to know about <see cref="RdpBackend"/>. Note that
         /// <see cref="RdpBackend.Auto"/> reads as <b>false</b> here: while Auto is
-        /// unresolved, no pre-boot xrdp work may start (xrdp and Lamco conflict
+        /// unresolved, no pre-boot xrdp work may start (xrdp and wayrdp conflict
         /// on port 3389, and the resolved backend is not yet known). New code
         /// should read/write <see cref="RdpBackend"/> directly.
         /// </summary>
@@ -98,16 +98,6 @@ namespace VMCreate
             get => RdpBackend == RdpBackend.Xrdp;
             set => RdpBackend = value ? RdpBackend.Xrdp : RdpBackend.None;
         }
-
-        /// <summary>
-        /// Console resolution forced on Linux guests whose RDP backend shares
-        /// the physical console (Lamco), formatted
-        /// <c>&lt;width&gt;x&lt;height&gt;@&lt;rate&gt;</c> (e.g. <c>1920x1080@60</c>).
-        /// Substituted host-side into the guest scripts — see
-        /// <c>ConsoleResolutionValidator</c> for the shape contract and why
-        /// the value must be validated before substitution.
-        /// </summary>
-        public string ConsoleResolution { get; set; } = "1920x1080@60";
 
         /// <summary>
         /// DNS configuration mode. Default is <see cref="DnsMode.Host"/>
@@ -211,7 +201,7 @@ namespace VMCreate
         /// Not a <see cref="DistributionOptionSelection"/>: the desktop choice
         /// is a single exclusive pick, not an enable/disable toggle, and it
         /// couples with <see cref="RdpBackend"/> (an X11-only desktop rules out
-        /// the Wayland-native Lamco backend). Resolved and applied post-boot by
+        /// the Wayland-native wayrdp backend). Resolved and applied post-boot by
         /// <c>DesktopSwitchStep</c>, before the RDP backend auto-resolution.
         /// </summary>
         public string? DesktopEnvironmentId { get; set; }
@@ -269,7 +259,7 @@ namespace VMCreate
         /// <summary>
         /// Returns true if any pre-boot customizations are enabled
         /// (i.e. options applied during ISO customization before first boot).
-        /// Only xrdp uses the pre-boot (cloning-ISO) path. Lamco installs
+        /// Only xrdp uses the pre-boot (cloning-ISO) path. wayrdp installs
         /// post-boot over SSH, and Auto installs nothing pre-boot (the backend
         /// is resolved post-boot; the Auto→Xrdp outcome backfills the xrdp
         /// install via a post-boot step), so neither triggers the ISO boot

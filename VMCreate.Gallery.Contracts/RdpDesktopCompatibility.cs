@@ -10,7 +10,6 @@ namespace VMCreate
     /// Picking KDE or GNOME with xrdp used to run the X11 fixups against the
     /// stock Xfce pre-boot, then install a Wayland-only GNOME post-boot that
     /// xrdp could not serve (Kali, 2026-11-03).</item>
-    /// <item>Lamco only on Lamco-capable desktops (Wayland + supported portal).</item>
     /// <item>wayrdp only where <see cref="LinuxDistroExtensions.SupportsWayrdp(GalleryItem)"/>
     /// holds (Omarchy / Hyprland, Kali / Parrot KDE, Kali GNOME), and on a
     /// catalog desktop only when it is <see cref="DesktopEnvironmentOption.WayrdpSupported"/>
@@ -31,20 +30,17 @@ namespace VMCreate
             GalleryItem? item, RdpBackend backend, DesktopEnvironmentOption? effectiveDesktop)
         {
             if (backend == RdpBackend.Wayrdp && !item.SupportsWayrdp())
-                return "wayrdp supports Hyprland (Omarchy images), KDE Plasma on Kali and Parrot, and GNOME on Kali at this time — use auto, lamco or xrdp.";
+                return "wayrdp supports Hyprland (Omarchy images), KDE Plasma on Kali, Parrot and BlackArch, and GNOME on Kali and BlackArch at this time — use auto or xrdp.";
 
             if (effectiveDesktop == null)
                 return null;
 
             if (backend == RdpBackend.Wayrdp && !item.HasTag("omarchy") && !effectiveDesktop.WayrdpSupported)
-                return $"wayrdp cannot serve {effectiveDesktop.DisplayName}: on this image it needs KDE Plasma or GNOME. Pick one of those, or use auto, lamco or xrdp.";
+                return $"wayrdp cannot serve {effectiveDesktop.DisplayName}: on this image it needs KDE Plasma or GNOME. Pick one of those, or use auto or xrdp.";
 
             if (backend == RdpBackend.Xrdp && !effectiveDesktop.XrdpSupported)
                 return $"xrdp cannot serve {effectiveDesktop.DisplayName}: it runs on Wayland, and xrdp needs an X11 desktop. " +
-                       "Use auto or lamco, or pick an X11 desktop.";
-
-            if (backend == RdpBackend.Lamco && !effectiveDesktop.LamcoSupported)
-                return $"The Lamco RDP Server cannot serve {effectiveDesktop.DisplayName}: it needs a Wayland desktop. Use auto or xrdp.";
+                       "Use auto or wayrdp, or pick an X11 desktop.";
 
             return null;
         }
@@ -69,7 +65,7 @@ namespace VMCreate
         /// default. Omarchy images start on wayrdp, whose wlroots backend was
         /// built for their Hyprland desktop, when the saved default is Auto or
         /// xrdp: Omarchy ships only a Wayland session, and a saved xrdp default
-        /// is a habit from X11 desktops. A saved Lamco or None is kept.
+        /// is a habit from X11 desktops. A saved None is kept.
         /// </summary>
         public static RdpBackend InitialBackend(GalleryItem? item, RdpBackend savedDefault)
             => item.HasTag("omarchy") && item.SupportsWayrdp()

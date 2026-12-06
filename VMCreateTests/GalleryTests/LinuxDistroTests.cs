@@ -6,68 +6,35 @@ using VMCreate;
 namespace VMCreate.Tests.GalleryTests
 {
     /// <summary>
-    /// Tests for <see cref="LinuxDistro"/> gating: the <see cref="LinuxDistroExtensions.SupportsLamco"/>
-    /// extension methods and the <see cref="GalleryItem.LinuxDistro"/> hint used for pre-deployment UI gating.
+    /// Tests for <see cref="LinuxDistro"/> gating: the
+    /// <see cref="LinuxDistroExtensions.SupportsWayrdp(LinuxDistro)"/> family
+    /// and the <see cref="GalleryItem.LinuxDistro"/> hint used for
+    /// pre-deployment UI gating.
     /// </summary>
     [TestClass]
     public sealed class LinuxDistroTests
     {
         [TestMethod]
-        public void SupportsLamco_TrueForDebAndPacmanFamilyDistros()
+        public void SupportsWayrdp_TrueForDebAndPacmanFamilyDistros()
         {
-            // The Lamco install path is a pinned amd64 Debian deb on the
-            // Debian lineage and a pinned amd64 pacman package on the Arch
-            // lineage (Omarchy Phase D shipped the fork's Arch package); rpm
-            // distros are gated off until the fork pipeline ships rpms.
-            Assert.IsTrue(LinuxDistro.Ubuntu.SupportsLamco());
-            Assert.IsTrue(LinuxDistro.Debian.SupportsLamco());
-            Assert.IsTrue(LinuxDistro.Parrot.SupportsLamco());
-            Assert.IsTrue(LinuxDistro.Kali.SupportsLamco());
-            Assert.IsTrue(LinuxDistro.Arch.SupportsLamco());
+            // wayrdp links FreeRDP 3: libfreerdp3 on the Debian lineage, the
+            // freerdp package on the Arch lineage.
+            Assert.IsTrue(LinuxDistro.Ubuntu.SupportsWayrdp());
+            Assert.IsTrue(LinuxDistro.Debian.SupportsWayrdp());
+            Assert.IsTrue(LinuxDistro.Parrot.SupportsWayrdp());
+            Assert.IsTrue(LinuxDistro.Kali.SupportsWayrdp());
+            Assert.IsTrue(LinuxDistro.Arch.SupportsWayrdp());
         }
 
         [TestMethod]
-        public void SupportsLamco_FalseForRpmDistros()
+        public void SupportsWayrdp_FalseForRpmNixAndUnknown()
         {
-            Assert.IsFalse(LinuxDistro.Fedora.SupportsLamco());
-            Assert.IsFalse(LinuxDistro.OpenSuse.SupportsLamco());
-        }
-
-        [TestMethod]
-        public void SupportsLamco_FalseForNixDistros()
-        {
-            // NixOs (incl. Athena Nix / NixOS): declarative distro — no
-            // package-manager install path possible. Arch-family distros
-            // ARE supported since the fork pipeline ships an amd64 pacman
-            // package (lamco-rdp-server-1.4.5.hyperv8-1; Omarchy Phase D).
-            Assert.IsFalse(LinuxDistro.NixOs.SupportsLamco());
-        }
-
-        [TestMethod]
-        public void SupportsLamco_FalseForUnknown()
-        {
-            Assert.IsFalse(LinuxDistro.Unknown.SupportsLamco());
-        }
-
-        [TestMethod]
-        public void GalleryItem_SupportsLamco_TrueWhenDistroSupported()
-        {
-            var item = new GalleryItem { LinuxDistro = LinuxDistro.Ubuntu };
-            Assert.IsTrue(item.SupportsLamco());
-        }
-
-        [TestMethod]
-        public void GalleryItem_SupportsLamco_FalseWhenDistroUnsupported()
-        {
-            var item = new GalleryItem { LinuxDistro = LinuxDistro.Unknown };
-            Assert.IsFalse(item.SupportsLamco());
-        }
-
-        [TestMethod]
-        public void GalleryItem_SupportsLamco_FalseWhenItemNull()
-        {
-            GalleryItem? item = null;
-            Assert.IsFalse(item.SupportsLamco());
+            Assert.IsFalse(LinuxDistro.Fedora.SupportsWayrdp());
+            Assert.IsFalse(LinuxDistro.OpenSuse.SupportsWayrdp());
+            Assert.IsFalse(LinuxDistro.Rocky.SupportsWayrdp());
+            // Declarative distro: no package-manager install path possible.
+            Assert.IsFalse(LinuxDistro.NixOs.SupportsWayrdp());
+            Assert.IsFalse(LinuxDistro.Unknown.SupportsWayrdp());
         }
 
         [TestMethod]
@@ -78,14 +45,14 @@ namespace VMCreate.Tests.GalleryTests
         }
 
         [TestMethod]
-        public void SupportsWayrdp_MatchesSupportsLamcoSet()
+        public void WayrdpDesktopBackends_OnlyOnWayrdpDistros()
         {
-            // wayrdp's packaging line follows the same amd64 Debian-deb
-            // lineage — the supported set is defined as identical.
+            // The KDE and GNOME backends are validated on a subset of the
+            // distros wayrdp installs on.
             foreach (LinuxDistro distro in Enum.GetValues(typeof(LinuxDistro)))
             {
-                Assert.AreEqual(distro.SupportsLamco(), distro.SupportsWayrdp(),
-                    $"SupportsWayrdp diverged from SupportsLamco for {distro}");
+                if (distro.SupportsWayrdpKde() || distro.SupportsWayrdpGnome())
+                    Assert.IsTrue(distro.SupportsWayrdp(), $"{distro}");
             }
         }
 

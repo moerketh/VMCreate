@@ -53,18 +53,16 @@ namespace VMCreate
         public string DeployDescription => "Setting the default display server to X11 for xrdp compatibility";
         public string DeployIconName => "Desktop24";
 
-        // Note the gate: != Lamco means BOTH Xrdp and None force X11/wayland-off.
+        // Note the gate: != Wayrdp means BOTH Xrdp and None force X11/wayland-off.
         // That is deliberate but worth stating: "no RDP" is NOT "no desktop
         // changes" — the X11/wayland posture is still normalized so headless
-        // Hyper-V consoles stay usable. If a future backend needs Wayland
-        // without Lamco, this gate must become an explicit allowlist.
+        // Hyper-V consoles stay usable.
         public bool IsApplicable(GalleryItem? item, VmCustomizations? customizations)
-            // xrdp/X11 path only — gating on "not Lamco" leaks xrdp fixups
-            // onto Wayland-native wayrdp guests (see DisableWaylandSessionsStep).
+            // xrdp/X11 path only: never on Wayland-native wayrdp guests
+            // (see DisableWaylandSessionsStep).
             // An Auto backend still awaiting a desktop switch is not yet
             // xrdp: this step would pre-seed the switched desktop's DM to X11.
-            => customizations?.RdpBackend is not RdpBackend.Lamco
-                                      and not RdpBackend.Wayrdp
+            => customizations?.RdpBackend is not RdpBackend.Wayrdp
                && customizations?.AutoRdpAwaitsDesktopSwitch != true;
 
         public async Task ExecuteAsync(IGuestShell shell, GalleryItem item, VmCustomizations customizations, ILogger logger, CancellationToken ct)

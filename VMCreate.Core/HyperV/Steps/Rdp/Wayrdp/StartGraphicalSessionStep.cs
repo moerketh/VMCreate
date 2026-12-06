@@ -6,43 +6,34 @@ using System.Threading.Tasks;
 namespace VMCreate
 {
     /// <summary>
-    /// Activates the graphical session on a freshly provisioned Lamco VM
+    /// Activates the graphical session on a freshly provisioned wayrdp VM
     /// <b>inside the deployment</b> — the step that removes the manual
     /// post-deploy reboot.
     /// <para>
-    /// Why it exists: <see cref="InstallLamcoRdpStep"/> (order 235) installs
-    /// the server and its user units, and <see cref="EnableGraphicalAutologinStep"/>
+    /// Why it exists: <see cref="InstallWayrdpRdpStep"/> (order 237) installs
+    /// the server and its user unit, and <see cref="EnableGraphicalAutologinStep"/>
     /// (order 238) writes the DM autologin configuration — but both only take
     /// effect at the <i>next</i> display-manager start. On a fresh deployment
-    /// the VM sits at the DM greeter: <c>graphical-session.target</c> is
-    /// inactive, the lamco units (server, consent grant, idle inhibitor —
-    /// all <c>WantedBy=graphical-session.target</c>) are armed but dead, and
-    /// the install step's readiness gate correctly reports "deferred".
-    /// Every prior E2E run ended there — "deployed but requires one manual
-    /// reboot" (TEST_20260910165003, TEST_20260910195849).
+    /// the VM sits at the DM greeter, with the wayrdp unit armed but dead.
     /// </para>
     /// <para>
     /// The step restarts the display manager over SSH when no session is
     /// active. The DM re-reads its (now autologin-configured) state, logs
-    /// the desktop user into the Wayland session, and
-    /// <c>graphical-session.target</c> pulls in the lamco units — the
-    /// DM-scoped equivalent of the reboot, without one. It then polls for
-    /// the same readiness verdicts the install script's gate uses:
-    /// <c>ready</c> (listeners bound), <c>consent</c> (one-time portal
-    /// dialog on the console — expected on first boot, not a failure), or
-    /// <c>timeout</c> (degraded).
+    /// the desktop user into the Wayland session, and wayrdp starts with it
+    /// — the DM-scoped equivalent of the reboot, without one. It then polls
+    /// for <c>ready</c> (listeners bound) or <c>timeout</c> (degraded).
     /// </para>
     /// <para>
     /// Runs at Order 239, immediately after
     /// <see cref="EnableGraphicalAutologinStep"/> (238) and before the xrdp
-    /// block (240-270, skipped for both Wayland backends). Gated to
-    /// <see cref="RdpBackend.Lamco"/> / <see cref="RdpBackend.Wayrdp"/> on
-    /// capable gallery items — the xrdp path creates its session at connect
-    /// time and must not have its DM restarted out from under the greeter.
+    /// block (240-270, skipped for wayrdp). Gated to
+    /// <see cref="RdpBackend.Wayrdp"/> on capable gallery items — the xrdp
+    /// path creates its session at connect time and must not have its DM
+    /// restarted out from under the greeter.
     /// </para>
     /// <para>
     /// Result contract of <c>start_graphical_session.sh</c>: the terminal
-    /// line <c>SESSION_START_RESULT=ok|degraded|consent</c>. Hard failures
+    /// line <c>SESSION_START_RESULT=ok|degraded</c>. Hard failures
     /// exit non-zero (RunCommandAsync throws); a missing line on a
     /// zero-exit run is treated as failed — a swallowed session activation
     /// must never report success.
@@ -61,8 +52,7 @@ namespace VMCreate
         public string DeployIconName => "Play24";
 
         public bool IsApplicable(GalleryItem? item, VmCustomizations? customizations)
-            => (customizations?.RdpBackend == RdpBackend.Lamco && item.SupportsLamco())
-            || (customizations?.RdpBackend == RdpBackend.Wayrdp && item.SupportsWayrdp());
+            => customizations?.RdpBackend == RdpBackend.Wayrdp && item.SupportsWayrdp();
 
         public async Task ExecuteAsync(
             IGuestShell shell, GalleryItem item, VmCustomizations customizations,
@@ -70,19 +60,13 @@ namespace VMCreate
         {
             ct.ThrowIfCancellationRequested();
             logger.LogInformation(
-                "Activating graphical session on VM {VMName} (no-reboot completion for {Backend})...",
-                shell.VmName, customizations.RdpBackend);
+                "Activating graphical session on VM {VMName} (no-reboot completion for wayrdp)...",
+                shell.VmName);
 
             string script = ScriptResourceLoader.Load("start_graphical_session.sh");
 
-            // The readiness gate waits for the unit this backend installed;
-            // a lamco-only gate timed out for 120 s on every wayrdp deploy.
-            script = script.Replace(
-                "__RDP_SERVER_UNIT__",
-                customizations.RdpBackend == RdpBackend.Wayrdp ? "wayrdp.service" : "lamco-rdp-server.service");
-
             // Same shared autologin-user resolver contract as
-            // InstallLamcoRdpStep/EnableGraphicalAutologinStep: the gallery
+            // EnableGraphicalAutologinStep: the gallery
             // item's InitialUsername is authoritative; the script has a
             // /etc/passwd fallback and hard-fails on no user. The value is
             // validated before substitution into the root-run script.
@@ -105,12 +89,11 @@ namespace VMCreate
             }
 
             // /tmp hardening: unpredictable GUID path + root:0700 before
-            // execution — see InstallLamcoRdpStep for the TOCTOU rationale.
+            // execution, so a local user cannot swap the file (TOCTOU).
             string guestScript = $"/tmp/start_graphical_session_{Guid.NewGuid():N}.sh";
             await shell.CopyContentAsync(script, guestScript, ct);
 
-            // The DM restart + Wayland session + portal grant attempt can
-            // take ~60-90s on a 2-vCPU guest; the script's internal poll
+            // The DM restart + Wayland session start can take ~60-90s on a 2-vCPU guest; the script's internal poll
             // budget is 120s, so allow 5 minutes end-to-end.
             string result = await shell.RunCommandAsync(
                 $"sudo chown root:root {guestScript} && sudo chmod 0700 {guestScript} && sudo bash {guestScript} && sudo rm -f {guestScript}",
@@ -122,15 +105,6 @@ namespace VMCreate
                 case SessionStartOutcome.Ok:
                     logger.LogInformation(
                         "Graphical session active on VM {VMName}: {Result}",
-                        shell.VmName, result.Trim());
-                    break;
-                case SessionStartOutcome.Consent:
-                    // Expected first-boot verdict: the deployment is complete
-                    // and correct; the one-time portal consent dialog is on
-                    // the VM console and one Allow click binds the listeners.
-                    logger.LogInformation(
-                        "Graphical session active on VM {VMName}; one-time portal consent dialog is on the VM console — " +
-                        "click Allow once and the lamco listeners bind. {Result}",
                         shell.VmName, result.Trim());
                     break;
                 case SessionStartOutcome.Degraded:
@@ -159,8 +133,6 @@ namespace VMCreate
             var value = last["SESSION_START_RESULT=".Length..];
             if (value.Equals("ok", StringComparison.Ordinal))
                 return (SessionStartOutcome.Ok, string.Empty);
-            if (value.Equals("consent", StringComparison.Ordinal))
-                return (SessionStartOutcome.Consent, string.Empty);
             if (value.Equals("degraded", StringComparison.Ordinal))
                 return (SessionStartOutcome.Degraded, output.Trim());
             return (SessionStartOutcome.Failed, output.Trim());
@@ -169,7 +141,6 @@ namespace VMCreate
         private enum SessionStartOutcome
         {
             Ok,
-            Consent,
             Degraded,
             Failed
         }

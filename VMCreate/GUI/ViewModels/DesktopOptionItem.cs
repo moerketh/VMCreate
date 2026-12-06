@@ -19,7 +19,6 @@ namespace VMCreate
             DisplayName = option.DisplayName;
             Description = option.Description;
             IsDefault = option.IsDefault;
-            LamcoSupported = option.LamcoSupported;
             DisplayServer = option.DisplayServer;
             EstimatedDownloadMb = option.EstimatedDownloadMb;
         }
@@ -30,7 +29,6 @@ namespace VMCreate
         public string DisplayName { get; }
         public string Description { get; }
         public bool IsDefault { get; }
-        public bool LamcoSupported { get; }
         public DesktopDisplayServer DisplayServer { get; }
         public int EstimatedDownloadMb { get; }
 

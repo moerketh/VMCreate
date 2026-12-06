@@ -1,48 +1,28 @@
 #!/bin/bash
 set -o pipefail
 
-# Activates the graphical session on a freshly provisioned Lamco VM without
+# Activates the graphical session on a freshly provisioned wayrdp VM without
 # a manual reboot.
 #
-# Why this exists: InstallLamcoRdpStep (235) and EnableGraphicalAutologinStep
-# (238) arm everything for the NEXT session start — autologin only takes
-# effect at the next DM start, and the lamco user units
-# (WantedBy=graphical-session.target) only start with the session. On a fresh
-# deployment the VM sits at the display-manager greeter: the units are armed
-# but dead until someone reboots (observed on every TEST_20260910* run —
-# "LAMCO deferred: listeners bind at session start" was the manual-reboot
-# pain point).
+# Why this exists: InstallWayrdpRdpStep (237) and EnableGraphicalAutologinStep
+# (238) arm everything for the NEXT session start: autologin only takes
+# effect at the next DM start, and the wayrdp user unit starts with the
+# session. On a fresh deployment the VM sits at the display-manager greeter,
+# so the unit is armed but dead until someone reboots.
 #
 # The fix: restart the display manager over SSH. The DM restart applies the
 # autologin configuration written by step 238, the Wayland session starts,
-# graphical-session.target activates, and the lamco units (server + consent
-# grant + idle-inhibit) start with it. This is the in-deploy equivalent of
-# the reboot, scoped to the DM.
+# and wayrdp starts with it. This is the in-deploy equivalent of the reboot,
+# scoped to the DM.
 #
-# Result contract: SESSION_START_RESULT=ok|degraded|consent on the last line.
-# Hard failures exit non-zero before the line. "consent" is the expected
-# first-boot verdict: the one-time portal consent dialog appears on the VM
-# console and one Allow click binds the listeners — reported as ok-with-
-# notice by the host step (the deployment is complete and correct).
+# Result contract: SESSION_START_RESULT=ok|degraded on the last line.
+# Hard failures exit non-zero before the line.
 
 DEGRADED=0
 
 USER="__AUTOLOGIN_USER__"
 
-# The RDP server unit this deployment installed (lamco-rdp-server.service or
-# wayrdp.service), substituted by the host step. The readiness gate below
-# checks THAT unit and its listener; a lamco-only gate timed out for 120 s on
-# every wayrdp deploy (observed live, Omarchy + wayrdp, campaign 3).
-RDP_UNIT="__RDP_SERVER_UNIT__"
-_UNIT_PLACEHOLDER='__RDP_SERVER'
-_UNIT_PLACEHOLDER="${_UNIT_PLACEHOLDER}"'_UNIT__'
-if [ "$RDP_UNIT" = "$_UNIT_PLACEHOLDER" ] || [ -z "$RDP_UNIT" ]; then
-    RDP_UNIT="lamco-rdp-server.service"
-fi
-case "$RDP_UNIT" in
-    wayrdp.service) RDP_PROC="wayrdp" ;;
-    *)              RDP_PROC="lamco" ;;
-esac
+RDP_UNIT="wayrdp.service"
 
 # Sentinels must be constructed at runtime from string fragments so a
 # host-side string.Replace of __AUTOLOGIN_USER__ across the whole script
@@ -75,7 +55,7 @@ echo "Desktop user resolved as '$USER' (uid $USER_UID)."
 
 # -- Already in a session? Nothing to do ------------------------------------
 # A live Wayland session means autologin already ran (or the operator is
-# logged in): the lamco units are bound to graphical-session.target and are
+# logged in): wayrdp is bound to graphical-session.target and is
 # starting with it — or, on Omarchy, autostart.lua started them directly
 # (the target never activates there). Report ok — the poll below confirms
 # the listeners.
@@ -133,15 +113,14 @@ else
     echo "$DM_UNIT restarted."
 fi
 
-# -- Wait for the session (and the lamco units) to come up ------------------
+# -- Wait for the session (and wayrdp) to come up -------------------------
 # Poll for the session + listener state, mirroring the install script's
-# readiness gate. Budget: DM restart + Wayland session + portal grant
-# attempt can take ~60-90s on a 2-vCPU guest; 12 x 10s covers it with room.
+# readiness gate. Budget: DM restart + Wayland session start can take ~60-90s on a 2-vCPU guest; 12 x 10s covers it with room.
 RDY_OUTCOME="timeout"
 for r in $(seq 1 12); do
     # Session up? Two acceptable proofs:
     #  a) graphical-session.target active (uwsm-integrated compositors), or
-    #  b) the lamco server unit itself active — on Omarchy the target NEVER
+    #  b) the wayrdp unit itself active — on Omarchy the target NEVER
     #     activates (start-hyprland runs Hyprland outside the uwsm session
     #     chain) and autostart.lua starts the units directly instead.
     SESS=$(sudo -u "$USER" XDG_RUNTIME_DIR=/run/user/$USER_UID \
@@ -149,36 +128,16 @@ for r in $(seq 1 12); do
     SERVER=$(sudo -u "$USER" XDG_RUNTIME_DIR=/run/user/$USER_UID \
         systemctl --user is-active "$RDP_UNIT" 2>/dev/null || true)
     if [ "$SESS" = "active" ] || [ "$SERVER" = "active" ]; then
-        # Listeners bound = the server's own loopback TCP 3389 listener.
-        # Not `ss -l | grep :3389`: that also matched the early vsock hold
-        # (lamco-vsock-hold.py, vsock only), reporting "listeners bound"
-        # while the server itself sat blocked on the consent dialog. The
-        # fork does not log "Accept dispatcher started" at INFO, so the
-        # socket is the proof. (grep without -q: see below.)
-        if ss -H -ltnp 'sport = :3389' 2>/dev/null | grep -a "$RDP_PROC" >/dev/null; then
+        # Listeners bound = wayrdp's own TCP 3389 listener, or its vsock
+        # socket when the TCP listener is not opted in. (grep without -q:
+        # under pipefail `ss | grep -q` can return 141 on a match when ss
+        # dies of SIGPIPE.)
+        if ss -H -ltnp 'sport = :3389' 2>/dev/null | grep -a "wayrdp" >/dev/null; then
             RDY_OUTCOME="ready"
             break
         fi
-        # wayrdp has no vsock hold to confuse, and serves vsock-only when its
-        # TCP listener is not opted in: its own vsock socket is proof too.
-        if [ "$RDP_PROC" = "wayrdp" ] \
-            && ss -H -l --vsock -p 2>/dev/null | grep -a ':3389' | grep -a 'wayrdp' >/dev/null; then
+        if ss -H -l --vsock -p 2>/dev/null | grep -a ':3389' | grep -a 'wayrdp' >/dev/null; then
             RDY_OUTCOME="ready"
-            break
-        fi
-        # Consent prompt surfaced by lamco-grant.service = deployment OK,
-        # one console click pending. The fork emits several variants
-        # ("Permission dialog will appear (one-time grant)" in server/mod.rs,
-        # "permission dialog will appear" in portal.rs/libei) — match
-        # case-insensitively so no capitalization drift re-breaks the gate.
-        # grep WITHOUT -q (output discarded): under this script's pipefail,
-        # `journalctl | grep -q` returns 141 even on a match — grep exits at
-        # the first hit and journalctl dies of SIGPIPE — so the consent
-        # outcome was unreachable and every consent-pending deploy reported
-        # a 120 s timeout (verified live on Parrot 7.4).
-        if journalctl _UID=$USER_UID --since "-5 min" --no-pager 2>/dev/null \
-            | grep -ai "permission dialog will appear" >/dev/null; then
-            RDY_OUTCOME="consent"
             break
         fi
     fi
@@ -187,10 +146,7 @@ done
 
 case "$RDY_OUTCOME" in
     ready)
-        echo "Graphical session active; $RDP_PROC listeners bound (TCP/vsock)."
-        ;;
-    consent)
-        echo "NOTICE: graphical session active; one-time portal consent dialog is on the VM console — click Allow once, then the listeners bind."
+        echo "Graphical session active; wayrdp listeners bound (TCP/vsock)."
         ;;
     timeout)
         echo "DEGRADED: session/listener readiness gate timed out (120s) — graphical-session.target='$SESS' $RDP_UNIT='$SERVER'."
@@ -201,10 +157,6 @@ esac
 
 if [ "$DEGRADED" = "1" ]; then
     echo "SESSION_START_RESULT=degraded"
-    exit 0
-fi
-if [ "$RDY_OUTCOME" = "consent" ]; then
-    echo "SESSION_START_RESULT=consent"
     exit 0
 fi
 echo "SESSION_START_RESULT=ok"

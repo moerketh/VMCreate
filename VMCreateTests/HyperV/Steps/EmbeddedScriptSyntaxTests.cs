@@ -104,7 +104,7 @@ namespace VMCreate.Tests.HyperV.Steps
             // moment it is registered — no per-script test to forget.
             var scripts = DiscoverEmbeddedScriptNames();
             Assert.IsTrue(scripts.Count >= 2,
-                $"expected at least the two Lamco scripts, found {scripts.Count}");
+                $"expected the embedded guest scripts, found {scripts.Count}");
 
             var failures = new List<string>();
             foreach (var name in scripts)
@@ -127,7 +127,7 @@ namespace VMCreate.Tests.HyperV.Steps
 
         private static List<string> DiscoverEmbeddedScriptNames()
         {
-            var assembly = typeof(global::VMCreate.InstallLamcoRdpStep).Assembly;
+            var assembly = typeof(global::VMCreate.InstallWayrdpRdpStep).Assembly;
             var names = new List<string>();
             foreach (var name in assembly.GetManifestResourceNames())
             {
@@ -205,7 +205,7 @@ namespace VMCreate.Tests.HyperV.Steps
         {
             // The test assembly references VMCreate.dll, where the scripts
             // are embedded. Match by suffix like ScriptResourceLoader does.
-            var assembly = typeof(global::VMCreate.InstallLamcoRdpStep).Assembly;
+            var assembly = typeof(global::VMCreate.InstallWayrdpRdpStep).Assembly;
             var suffix = "." + scriptFileName;
             foreach (var name in assembly.GetManifestResourceNames())
             {

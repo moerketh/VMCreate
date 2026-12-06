@@ -11,7 +11,7 @@ trap 'echo "install_xrdp_postboot: failed at line $LINENO (exit $?)" >&2' ERR
 # Normally xrdp is pre-installed by the cloning-ISO chroot (VMCREATE_XRDP
 # flag), but that step is skipped under RdpBackend.Auto — the backend is
 # unknown pre-boot, and installing xrdp unconditionally would collide with
-# Lamco on port 3389. When Auto resolves to xrdp, this script backfills the
+# wayrdp on port 3389. When Auto resolves to xrdp, this script backfills the
 # install over SSH. It also runs for explicit-xrdp deployments as a cheap
 # chroot backfill (a missing install is recovered here).
 #
@@ -77,7 +77,7 @@ elif command -v dnf >/dev/null 2>&1; then
     fi
 elif command -v zypper >/dev/null 2>&1; then
     # openSUSE: the gallery ships Tumbleweed, whose KDE/Plasma default is
-    # Wayland but is not Lamco-capable (rpm distro) — Auto resolves it to
+    # Wayland but wayrdp does not serve it (rpm distro) — Auto resolves it to
     # xrdp, and zypper is the only way in.
     if rpm -q xrdp >/dev/null 2>&1; then
         echo "xrdp already installed (rpm) — skipping install."

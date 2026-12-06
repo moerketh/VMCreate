@@ -26,7 +26,7 @@ namespace VMCreate
     {
         /// <summary>
         /// Loads the embedded script with the given file name
-        /// (e.g. <c>install_lamco.sh</c>), normalized to LF line endings.
+        /// (e.g. <c>install_wayrdp.sh</c>), normalized to LF line endings.
         /// </summary>
         /// <exception cref="InvalidOperationException">
         /// The resource is not embedded in the assembly.

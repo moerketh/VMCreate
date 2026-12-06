@@ -10,18 +10,9 @@ namespace VMCreate.Tests.HyperV.Steps
     /// <summary>
     /// Behavioral tests for the readiness gate of
     /// <c>start_graphical_session.sh</c>, executed in WSL bash with
-    /// <c>sudo</c>, <c>systemctl</c>, <c>journalctl</c>, <c>ss</c> and
-    /// <c>sleep</c> stubbed on PATH. Both verdicts it used to get wrong were
-    /// observed live on Parrot 7.4:
-    /// <list type="bullet">
-    /// <item>consent pending behind a realistic journal (far more than a
-    /// pipe buffer after the match): under the script's pipefail,
-    /// <c>journalctl | grep -q</c> returned 141 on a match, so the consent
-    /// verdict was unreachable and the step reported a 120 s timeout.</item>
-    /// <item>only the early vsock hold listening (server blocked on the
-    /// consent dialog): <c>ss -l | grep :3389</c> matched the hold's socket
-    /// and reported "listeners bound".</item>
-    /// </list>
+    /// <c>sudo</c>, <c>systemctl</c>, <c>ss</c> and <c>sleep</c> stubbed on
+    /// PATH: only wayrdp's own listener, TCP or vsock, proves the session
+    /// ready; another process on port 3389 does not.
     /// Skipped (Inconclusive) where WSL is unavailable. Not parallelized:
     /// concurrent wsl.exe launches from parallel tests intermittently
     /// returned empty output with exit 0.
@@ -53,28 +44,11 @@ namespace VMCreate.Tests.HyperV.Steps
         }
 
         [TestMethod]
-        public void Gate_ConsentPendingBehindLargeJournal_ReportsConsent()
+        public void Gate_WayrdpTcpListener_ReportsOk()
         {
-            var output = RunScenario("consent");
-            StringAssert.Contains(output, "SESSION_START_RESULT=consent",
-                $"a consent prompt in the journal must be seen despite pipefail; output:{Environment.NewLine}{output}");
-        }
-
-        [TestMethod]
-        public void Gate_OnlyEarlyVsockHoldListening_IsNotReady()
-        {
-            var output = RunScenario("hold");
-            Assert.IsFalse(output.Contains("SESSION_START_RESULT=ok", StringComparison.Ordinal),
-                $"the early vsock hold is not the server — no listener verdict from it; output:{Environment.NewLine}{output}");
-            StringAssert.Contains(output, "SESSION_START_RESULT=degraded");
-        }
-
-        [TestMethod]
-        public void Gate_ServerTcpListenerBound_ReportsOk()
-        {
-            var output = RunScenario("ready");
+            var output = RunScenario("tcp");
             StringAssert.Contains(output, "SESSION_START_RESULT=ok",
-                $"the server's own TCP 3389 listener is the readiness proof; output:{Environment.NewLine}{output}");
+                $"wayrdp's own TCP 3389 listener is the readiness proof; output:{Environment.NewLine}{output}");
         }
 
         [TestMethod]
@@ -82,33 +56,32 @@ namespace VMCreate.Tests.HyperV.Steps
         {
             // wayrdp serves vsock-only by default (no TCP listener): its own
             // vsock socket is the readiness proof.
-            var output = RunScenario("wayrdp", "wayrdp.service");
+            var output = RunScenario("vsock");
             StringAssert.Contains(output, "SESSION_START_RESULT=ok",
                 $"wayrdp's own vsock 3389 listener is the readiness proof; output:{Environment.NewLine}{output}");
         }
 
         [TestMethod]
-        public void Gate_WayrdpBackend_IgnoresLamcoTcpListener()
+        public void Gate_AnotherProcessOnPort3389_IsNotReady()
         {
-            // A lamco listener must not satisfy a wayrdp deployment's gate.
-            var output = RunScenario("ready", "wayrdp.service");
+            // The image's stock xrdp (or anything else) on 3389 must not
+            // satisfy a wayrdp deployment's gate.
+            var output = RunScenario("other");
             StringAssert.Contains(output, "SESSION_START_RESULT=degraded",
-                $"only the wayrdp process proves a wayrdp deploy ready; output:{Environment.NewLine}{output}");
+                $"only the wayrdp process proves the deploy ready; output:{Environment.NewLine}{output}");
         }
 
         // ── harness ───────────────────────────────────────────────────
 
-        private static string RunScenario(string scenario, string? rdpUnit = null)
+        private static string RunScenario(string scenario)
         {
             if (_wsl is null)
                 Assert.Inconclusive("WSL not available — start_graphical_session gate test skipped");
 
             // The step substitutes the desktop user the same way; root exists
-            // in every WSL distro. Left unsubstituted, the unit defaults to lamco.
+            // in every WSL distro.
             string script = LoadEmbeddedScript("start_graphical_session.sh")
                 .Replace("__AUTOLOGIN_USER__", "root");
-            if (rdpUnit is not null)
-                script = script.Replace("__RDP_SERVER_UNIT__", rdpUnit);
 
             string stage = Path.Combine(Path.GetTempPath(),
                 "vmcreate-session-gate-" + Guid.NewGuid().ToString("N")[..8]);
@@ -132,11 +105,9 @@ namespace VMCreate.Tests.HyperV.Steps
         }
 
         /// <summary>
-        /// Stubs: the session is up (every is-active answers "active"); the
-        /// journal carries the consent line only in the consent scenario,
-        /// followed by far more than a pipe buffer of KWin noise; plain
-        /// <c>ss -l</c> always shows the early hold's vsock socket, and the
-        /// server's TCP listener exists only in the ready scenario.
+        /// Stubs: the session is up (every is-active answers "active");
+        /// <c>ss</c> shows wayrdp on TCP ("tcp") or vsock ("vsock") 3389, or
+        /// xrdp on both ("other").
         /// </summary>
         private static string BuildHarness(string scenario) => $@"#!/bin/bash
 set -u
@@ -162,18 +133,17 @@ cat > ""$ROOT/bin/systemctl"" <<'STUB'
 for a in ""$@""; do [ ""$a"" = is-active ] && {{ echo active; exit 0; }}; done
 exit 0
 STUB
-cat > ""$ROOT/bin/journalctl"" <<'STUB'
-#!/bin/bash
-[ ""$SC"" = consent ] && echo 'INFO libei: No restore token found, permission dialog will appear'
-yes 'kwin_wayland_drm: Failed to create framebuffer' | head -n 50000
-exit 0
-STUB
 cat > ""$ROOT/bin/ss"" <<'STUB'
 #!/bin/bash
 case ""$*"" in
-  *-ltnp*) [ ""$SC"" = ready ] && echo 'LISTEN 0 128 127.0.0.1:3389 0.0.0.0:* users:((""lamco-rdp-serve"",pid=1,fd=13))';;
-  *--vsock*-p*) if [ ""$SC"" = wayrdp ]; then echo 'v_str LISTEN 0 0 *:3389 *:* users:((""wayrdp"",pid=2,fd=9))'
-                else echo 'v_str LISTEN 0 0 *:3389 *:* users:((""python3"",pid=3,fd=4))'; fi;;
+  *-ltnp*) case ""$SC"" in
+             tcp)   echo 'LISTEN 0 128 127.0.0.1:3389 0.0.0.0:* users:((""wayrdp"",pid=1,fd=13))';;
+             other) echo 'LISTEN 0 128 0.0.0.0:3389 0.0.0.0:* users:((""xrdp"",pid=1,fd=13))';;
+           esac;;
+  *--vsock*-p*) case ""$SC"" in
+             vsock) echo 'v_str LISTEN 0 0 *:3389 *:* users:((""wayrdp"",pid=2,fd=9))';;
+             other) echo 'v_str LISTEN 0 0 *:3389 *:* users:((""xrdp"",pid=3,fd=4))';;
+           esac;;
   *) echo 'v_str LISTEN 0 0 *:3389 *:*';;
 esac
 exit 0
@@ -211,7 +181,7 @@ rm -rf ""$ROOT""
 
         private static string LoadEmbeddedScript(string scriptFileName)
         {
-            var assembly = typeof(global::VMCreate.InstallLamcoRdpStep).Assembly;
+            var assembly = typeof(global::VMCreate.InstallWayrdpRdpStep).Assembly;
             string suffix = "." + scriptFileName;
             foreach (var name in assembly.GetManifestResourceNames())
             {

@@ -10,9 +10,9 @@ namespace VMCreate.Tests.GUI
 {
     /// <summary>
     /// Desktop-card coupling tests for <see cref="VmCustomizationPageViewModel"/>:
-    /// desktop selection must drive Lamco availability (an X11-only desktop
-    /// like Xfce can never be served by the Wayland-native Lamco RDP Server),
-    /// reset now-impossible explicit Lamco choices to Auto, and normalize the
+    /// desktop selection must drive wayrdp availability (an X11-only desktop
+    /// like Xfce can never be served by the Wayland-native wayrdp server),
+    /// reset now-impossible explicit choices to Auto, and normalize the
     /// finished wizard data so the stock desktop means "no switch". Also pins
     /// the xrdp coupling (X11 desktops only; a KDE/GNOME pick resets xrdp to
     /// Auto with a notice) and the wayrdp radio (Omarchy images only).
@@ -57,42 +57,23 @@ namespace VMCreate.Tests.GUI
         }
 
         [TestMethod]
-        public void DefaultAndXfce_DisableLamco_KdeAndGnome_EnableIt()
+        public void AutoHint_FollowsTheDesktop()
         {
             var vm = Create(KaliItem(), out _);
 
             // Stock Xfce (default, nothing picked) is X11-only.
-            Assert.IsFalse(vm.LamcoOptionEnabled, "stock Xfce cannot use the Wayland-native Lamco server");
             Assert.IsTrue(vm.ShowAutoRdpHint, "Auto needs the X11-only explanation on Kali");
             StringAssert.Contains(vm.AutoRdpHint, "xrdp");
 
             vm.SelectDesktop("kde");
-            Assert.IsTrue(vm.LamcoOptionEnabled, "Plasma 6 (Wayland) is Lamco-capable");
+            StringAssert.Contains(vm.AutoRdpHint, "wayrdp");
             Assert.IsFalse(vm.IsKeepDefaultDesktop);
 
-            vm.SelectDesktop("xfce");
-            Assert.IsFalse(vm.LamcoOptionEnabled, "explicitly picking Xfce is still X11-only");
-
             vm.SelectDesktop("gnome");
-            Assert.IsTrue(vm.LamcoOptionEnabled, "GNOME (Wayland) is Lamco-capable");
-        }
+            StringAssert.Contains(vm.AutoRdpHint, "wayrdp");
 
-        [TestMethod]
-        public void SelectingX11OnlyDesktop_ResetsExplicitLamcoToAuto()
-        {
-            var vm = Create(KaliItem(), out _);
-
-            // Get into a Lamco-legal state first…
-            vm.SelectDesktop("kde");
-            vm.SelectedRdpBackend = RdpBackend.Lamco;
-            Assert.IsTrue(vm.IsRdpBackendLamco);
-
-            // …then pick a desktop that Lamco cannot serve.
             vm.SelectDesktop("xfce");
-
-            Assert.IsFalse(vm.LamcoOptionEnabled);
-            Assert.IsTrue(vm.IsRdpBackendAuto,
-                "explicit Lamco must be reset to Auto instead of failing at deploy time");
+            StringAssert.Contains(vm.AutoRdpHint, "will install xrdp");
         }
 
         [TestMethod]
@@ -120,23 +101,23 @@ namespace VMCreate.Tests.GUI
         }
 
         [TestMethod]
-        public void Finish_DefensiveLamcoReset_ForProgrammaticallyBrokenState()
+        public void Finish_DefensiveWayrdpReset_ForProgrammaticallyBrokenState()
         {
             var vm = Create(KaliItem(), out var wizardData);
 
             vm.SelectDesktop("kde");
-            vm.SelectedRdpBackend = RdpBackend.Lamco;
+            vm.SelectedRdpBackend = RdpBackend.Wayrdp;
             // Bypass the coupling by switching desktops through the raw
             // property paths the UI can hit when bindings update out of
-            // order: SelectedRdpBackend is left on Lamco while the desktop
+            // order: SelectedRdpBackend is left on wayrdp while the desktop
             // becomes X11-only.
             vm.SelectDesktop("xfce");
-            vm.SelectedRdpBackend = RdpBackend.Lamco; // stale binding write after the reset
+            vm.SelectedRdpBackend = RdpBackend.Wayrdp; // stale binding write after the reset
 
             vm.FinishCommand.Execute(null);
 
             Assert.AreEqual(RdpBackend.Auto, wizardData.Customizations.RdpBackend,
-                "OnFinish must not ship a Lamco selection the desktop cannot serve");
+                "OnFinish must not ship a wayrdp selection the desktop cannot serve");
             Assert.IsNull(wizardData.Customizations.DesktopEnvironmentId);
         }
 
@@ -259,7 +240,7 @@ namespace VMCreate.Tests.GUI
             vm.SelectDesktop("gnome");
             Assert.IsTrue(vm.HasRdpBackendNotice);
 
-            vm.IsRdpBackendLamco = true;
+            vm.IsRdpBackendWayrdp = true;
 
             Assert.IsFalse(vm.HasRdpBackendNotice);
         }
@@ -294,13 +275,11 @@ namespace VMCreate.Tests.GUI
         }
 
         [TestMethod]
-        [DataRow(RdpBackend.Lamco)]
-        [DataRow(RdpBackend.None)]
-        public void Omarchy_KeepsSavedLamcoOrNone(RdpBackend saved)
+        public void Omarchy_KeepsSavedNone()
         {
-            var vm = Create(OmarchyItem(), out _, saved);
+            var vm = Create(OmarchyItem(), out _, RdpBackend.None);
 
-            Assert.AreEqual(saved, vm.SelectedRdpBackend);
+            Assert.AreEqual(RdpBackend.None, vm.SelectedRdpBackend);
         }
 
         [TestMethod]

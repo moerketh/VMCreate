@@ -4,16 +4,15 @@ set -o pipefail
 # =========================================================================
 # wayrdp — install + configure (Wayland-native, MIT, FreeRDP 3)
 # =========================================================================
-# wayrdp is the replacement for the Lamco fork: same high-level shape
-# (post-boot SSH install, systemd USER unit, kept-Wayland headless capture)
-# but on the project's own protocol stack (libfreerdp-server) with
-# compositor-specific backends — the wlroots backend drives Hyprland via
+# wayrdp is the project's own Wayland-native RDP server (post-boot SSH
+# install, systemd USER unit, kept-Wayland headless capture) on its own
+# protocol stack (libfreerdp-server) with compositor-specific backends — the wlroots backend drives Hyprland via
 # `hyprctl output create headless` + ext-image-copy-capture, and the KDE
 # backend (Plasma 6.3+: Kali, Parrot) drives a KWin virtual output +
 # PipeWire + EIS input. Neither needs portal consent; wayrdp picks the
 # backend from XDG_CURRENT_DESKTOP at startup.
 #
-# SECURITY/RELIABILITY CONTRACT (same as install_lamco.sh):
+# SECURITY/RELIABILITY CONTRACT:
 #   - FAIL LOUDLY: no fallback path, no partial install silently accepted.
 #   - STREAM RULE: the SSH transport returns STDOUT ONLY on zero-exit runs
 #     (stderr is dropped to a debug log), so every DEGRADED/WARNING/NOTICE
@@ -26,8 +25,7 @@ set -o pipefail
 # wayrdp lives in the PUBLIC repo moerketh/wayrdp: CI (GitHub Actions)
 # publishes tagged releases, and this script downloads the PINNED release
 # asset, verifies its sha256 against the pinned digest, extracts the
-# bundle and runs its install.sh — the same pinned-curl contract as
-# install_lamco.sh's fork-deb download.
+# bundle and runs its install.sh.
 #
 # The tarball layout (CI release workflow):
 #   wayrdp-<ver>-linux-x86_64/
@@ -53,7 +51,7 @@ DEGRADED=0
 
 echo "=== wayrdp install (Wayland-native, FreeRDP 3) ==="
 echo "NOTICE: wayrdp is MIT-licensed (c) moerketh — the project's own"
-echo "        Wayland-native RDP server replacing the BSL-licensed Lamco fork."
+echo "        Wayland-native RDP server."
 
 # -- Validate distro: Debian family or pacman family (freerdp3 available) ---
 if [ ! -f /etc/os-release ]; then
@@ -113,7 +111,7 @@ install_freerdp_deps() {
         # mixed-version databases on a stale image.
         # OMARCHY_ALLOW_DIRECT_PACMAN=1: Omarchy's 00-omarchy-update-guard pacman
         # hook (AbortOnFail) rejects every -S+-u transaction not run through
-        # `omarchy update` (live: openvpn and the lamco -Syu both refused). The
+        # `omarchy update` (live: openvpn and an RDP-server -Syu both refused). The
         # variable is the guard's documented bypass; other Arch guests ignore it.
         # KDE guests: the tools wayrdp's KDE backend shells out to
         # (kscreen-doctor, gdbus, pkill), as on the apt path below.
@@ -502,7 +500,7 @@ fi
 # -- Resolve the autologin (desktop) user -----------------------------------
 # The C# side substitutes __AUTOLOGIN_USER__ with the gallery item's
 # initial username; when blank/absent, fall back to the /etc/passwd scan
-# (first UID>=1000 with a home dir), mirroring install_lamco.sh.
+# (first UID>=1000 with a home dir).
 AUTOLOGIN_USER="__AUTOLOGIN_USER__"
 if [ "$AUTOLOGIN_USER" = "__AUTOLOGIN_USER__" ] || [ -z "$AUTOLOGIN_USER" ]; then
     AUTOLOGIN_USER=""
@@ -537,7 +535,7 @@ run_as_user() {
 # greeter can wedge under hyperv_drm framebuffer-error spam and swallow all
 # input, vmconnect console included. Disable the idle autolock and the lock
 # on resume for the desktop user (read at session start, so the first
-# boot is covered). Same settings install_lamco.sh writes.
+# boot is covered).
 if is_plasma_guest && command -v kwriteconfig6 >/dev/null 2>&1; then
     if run_as_user kwriteconfig6 --file kscreenlockerrc --group Daemon --key Autolock false 2>/dev/null \
         && run_as_user kwriteconfig6 --file kscreenlockerrc --group Daemon --key LockOnResume false 2>/dev/null; then
@@ -650,8 +648,8 @@ if [ "$WAYRDP_NLA_PASSWORD_B64" != "__WAYRDP_NLA_PASSWORD""_B64__" ] && ! run_as
 fi
 
 # enable-linger starts the user manager asynchronously; start it
-# synchronously so the --user calls below cannot race it (same as
-# install_lamco.sh). Idempotent when it already runs.
+# synchronously so the --user calls below cannot race it. Idempotent
+# when it already runs.
 systemctl start "user@$USER_UID.service" 2>/dev/null || true
 run_as_user systemctl --user daemon-reload 2>/dev/null || true
 # Enabled = started by graphical-session.target at every login. On KDE that
@@ -681,7 +679,7 @@ run_as_user systemctl --user daemon-reload 2>/dev/null || true
 # The exec_on_start hook the boot model above relies on. Without it nothing
 # ever starts the unit on Omarchy: graphical-session.target stays inactive and
 # wayrdp.service sat "inactive (dead)" with no journal (observed live,
-# Omarchy 4.0.6, campaign 3). Same shape as install_lamco.sh's hook: import
+# Omarchy 4.0.6, campaign 3). The hook imports
 # the session env into the user manager first (the unit's
 # ConditionEnvironment=WAYLAND_DISPLAY), then start the unit directly.
 # Idempotent: marker-guarded.
@@ -790,8 +788,7 @@ elif [ "$WAYRDP_ACTIVE" = "inactive" ] || [ -z "$WAYRDP_ACTIVE" ]; then
     # No session yet — unit is enabled + lingered + autostart-hooked, so it
     # comes up on login. Expected on every fresh deploy: the session only
     # starts at step 239, after this install (237), and that step's gate
-    # owns listener readiness. A NOTICE, not DEGRADED (same call as the
-    # lamco consent line).
+    # owns listener readiness. A NOTICE, not DEGRADED.
     echo "NOTICE: wayrdp.service not active yet (no live Wayland session);"
     echo "        enabled + lingered + autostart-hooked, starts on login."
 else

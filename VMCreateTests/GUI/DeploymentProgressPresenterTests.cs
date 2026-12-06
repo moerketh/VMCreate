@@ -163,20 +163,20 @@ namespace VMCreate.Tests.GUI
         }
 
         [TestMethod]
-        public void LamcoSteps_ReportPhaseIds_WithMatchingViewModelConstants()
+        public void WayrdpSteps_ReportPhaseIds_WithMatchingViewModelConstants()
         {
-            // Regression guard for the invisible Lamco rollout steps: the steps report
-            // ProgressPhaseId ("Sub_InstallLamcoRdp"/"Sub_EnableAutologin") and the
+            // Regression guard for invisible rollout steps: the steps report
+            // ProgressPhaseId ("Sub_InstallWayrdpRdp"/"Sub_EnableAutologin") and the
             // presenter activates the card with that ID — if DeployPageViewModel has no
             // matching constant/card, the step runs entirely invisibly (GUI shows only
             // the parent PostBoot spinner). The constants AND the step IDs must stay
             // in lockstep; this pins both sides of the contract.
-            var lamcoStep = new InstallLamcoRdpStep();
+            var installStep = new InstallWayrdpRdpStep();
             var autologinStep = new EnableGraphicalAutologinStep();
             var sessionStep = new StartGraphicalSessionStep();
 
-            Assert.AreEqual(DeployPageViewModel.SubInstallLamcoRdp, lamcoStep.ProgressPhaseId,
-                "InstallLamcoRdpStep.ProgressPhaseId must match a DeployPageViewModel card constant");
+            Assert.AreEqual(DeployPageViewModel.SubInstallWayrdpRdp, installStep.ProgressPhaseId,
+                "InstallWayrdpRdpStep.ProgressPhaseId must match a DeployPageViewModel card constant");
             Assert.AreEqual(DeployPageViewModel.SubEnableAutologin, autologinStep.ProgressPhaseId,
                 "EnableGraphicalAutologinStep.ProgressPhaseId must match a DeployPageViewModel card constant");
             Assert.AreEqual(DeployPageViewModel.SubStartGraphicalSession, sessionStep.ProgressPhaseId,
@@ -233,7 +233,7 @@ namespace VMCreate.Tests.GUI
         [TestMethod]
         public void AutoBackendSteps_ReportPhaseIds_WithMatchingViewModelConstants()
         {
-            // Same lockstep guard as the Lamco test: the Auto resolver and
+            // Same lockstep guard as the wayrdp test: the Auto resolver and
             // the xrdp post-boot backfill report ProgressPhaseId, and the
             // presenter activates their cards with that ID — a missing
             // DeployPageViewModel constant makes the step run invisibly.

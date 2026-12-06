@@ -71,18 +71,14 @@ namespace VMCreate
         public const string SubConfigureVpn    = "Sub_ConfigureVpn";
         public const string SubRestoreSsh      = "Sub_RestoreSsh";
 
-        // Lamco (Wayland-native RDP) post-boot sub-step IDs — matched by
-        // InstallLamcoRdpStep/EnableGraphicalAutologinStep ProgressPhaseId.
-        // SubStartGraphicalSession is matched by StartGraphicalSessionStep
-        // (order 239 — activates the session without a manual reboot).
-        public const string SubInstallLamcoRdp  = "Sub_InstallLamcoRdp";
+        // wayrdp (MIT FreeRDP-3 Wayland-native RDP) post-boot sub-step IDs —
+        // matched by InstallWayrdpRdpStep / EnableGraphicalAutologinStep
+        // ProgressPhaseId. SubStartGraphicalSession is matched by
+        // StartGraphicalSessionStep (order 239 — activates the session
+        // without a manual reboot).
+        public const string SubInstallWayrdpRdp = "Sub_InstallWayrdpRdp";
         public const string SubEnableAutologin  = "Sub_EnableAutologin";
         public const string SubStartGraphicalSession = "Sub_StartGraphicalSession";
-
-        // wayrdp (MIT FreeRDP-3 Wayland-native RDP) post-boot
-        // sub-step ID — matched by InstallWayrdpRdpStep.ProgressPhaseId.
-        // The session cards (autologin/session start) are shared with Lamco.
-        public const string SubInstallWayrdpRdp = "Sub_InstallWayrdpRdp";
 
         // Auto RDP backend: detection + the possible backfilled installs.
         // Sub_AutoRdpResolve is matched by AutoRdpBackendResolveStep.
@@ -300,7 +296,7 @@ namespace VMCreate
                 {
                     RdpBackend.Auto => "Auto",
                     RdpBackend.Xrdp => "xrdp",
-                    RdpBackend.Lamco => "Lamco RDP",
+                    RdpBackend.Wayrdp => "wayrdp",
                     _ => "None"
                 }));
                 SummaryRows.Add(new DeploymentSummaryRow("DNS",

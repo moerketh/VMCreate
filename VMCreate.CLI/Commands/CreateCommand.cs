@@ -97,7 +97,7 @@ namespace VMCreate.CLI.Commands
 
             var rdpBackendOpt = new Option<string>("--rdp-backend")
             {
-                Description = "RDP server backend: auto (default — detects Wayland vs X11 in the guest post-boot and picks the best backend), xrdp (disables Wayland), lamco (Wayland-native Lamco RDP Server), wayrdp (MIT Wayland-native RDP on FreeRDP 3 — installed from a pinned public release download), or none.",
+                Description = "RDP server backend: auto (default — detects Wayland vs X11 in the guest post-boot and picks the best backend), xrdp (disables Wayland), wayrdp (MIT Wayland-native RDP on FreeRDP 3 — installed from a pinned public release download), or none.",
                 DefaultValueFactory = _ => "auto"
             };
 
@@ -105,7 +105,7 @@ namespace VMCreate.CLI.Commands
             {
                 Description = "Desktop environment to install post-boot (e.g. xfce, kde, gnome). " +
                              "Only valid for images that offer desktop switching — run without the flag to keep the image's stock desktop. " +
-                             "Couples with --rdp-backend: X11-only desktops cannot use lamco."
+                             "Couples with --rdp-backend: X11-only desktops cannot use wayrdp."
             };
 
             var releaseOpt = new Option<string>("--release")
@@ -393,8 +393,6 @@ namespace VMCreate.CLI.Commands
                 {
                     case "xrdp":
                         return RdpBackend.Xrdp;
-                    case "lamco":
-                        return RdpBackend.Lamco;
                     case "wayrdp":
                         return RdpBackend.Wayrdp;
                     case "none":
@@ -402,7 +400,7 @@ namespace VMCreate.CLI.Commands
                     default:
                         valid = false;
                         PrintError(jsonMode, "validation",
-                            $"Unknown --rdp-backend value '{rdpBackend}'. Valid values: auto, xrdp, lamco, wayrdp, none.");
+                            $"Unknown --rdp-backend value '{rdpBackend}'. Valid values: auto, xrdp, wayrdp, none.");
                         return RdpBackend.Auto;
                 }
             }
@@ -803,8 +801,8 @@ namespace VMCreate.CLI.Commands
             }
 
             // Desktop/RDP coupling (the GUI enforces the same rules at
-            // selection time): xrdp only on X11 desktops, Lamco only on
-            // Lamco-capable ones, wayrdp on Omarchy or KDE (Kali, Parrot). Checked against the
+            // selection time): xrdp only on X11 desktops, wayrdp on
+            // Omarchy, or KDE / GNOME where validated. Checked against the
             // stock desktop too when --desktop is absent.
             if (RdpDesktopCompatibility.Validate(galleryItem, rdpBackend, desktopOption) is { } rdpDesktopError)
             {
@@ -845,21 +843,6 @@ namespace VMCreate.CLI.Commands
                 HtbVpnProducts = args.HtbVpn,
                 DistributionOptions = distributionOptions,
             };
-
-            // ── Console resolution: hydrate from the machine-level store ────
-            // No dedicated CLI flag: the value is a machine-level default the
-            // Settings window (GUI) owns, shared with settings.json. Invalid
-            // hand-edits must fail here — the deploying steps would otherwise
-            // throw mid-deployment after the disk has been created.
-            var consolePrefs = services.GetRequiredService<IUserPreferencesStore>().Load();
-            if (!ConsoleResolutionValidator.IsValidConsoleResolution(consolePrefs.DefaultConsoleResolution))
-            {
-                PrintError(jsonMode, "validation",
-                    $"Stored default console resolution '{consolePrefs.DefaultConsoleResolution}' is invalid — " +
-                    "expected the form WxH@Hz (e.g. 1600x900@60). Fix it in the Settings window or settings.json.");
-                return ExitCodes.InvalidArguments;
-            }
-            vmCustomizations.ConsoleResolution = consolePrefs.DefaultConsoleResolution;
 
             // ── Elastic SIEM AI: hydrate from the machine-level store ─────
             if (args.ElasticAi)

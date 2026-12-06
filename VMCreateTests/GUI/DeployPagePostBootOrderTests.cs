@@ -50,11 +50,11 @@ namespace VMCreate.Tests.GUI
         }
 
         [TestMethod]
-        public void CardOrder_MatchesPlannerOrder_Lamco()
+        public void CardOrder_MatchesPlannerOrder_Wayrdp()
         {
             var wizard = NewWizard(KaliDisk(), new VmCustomizations
             {
-                RdpBackend = RdpBackend.Lamco,
+                RdpBackend = RdpBackend.Wayrdp,
                 EnableIntegrationServices = false,
             });
 
@@ -76,41 +76,41 @@ namespace VMCreate.Tests.GUI
         }
 
         [TestMethod]
-        public void Reconcile_AfterResolverFlipsToLamco_InsertsBranchCards_RemovesXrdpBlock()
+        public void Reconcile_AfterResolverFlipsToWayrdp_InsertsBranchCards_RemovesXrdpBlock()
         {
             // The Auto re-plan: the resolver (order 232, chroot-capable)
             // mutates the shared customizations DURING the chroot. On the
             // next step report the presenter calls ReconcilePostBootSteps —
-            // the Lamco branch cards must appear in the PostBoot region
-            // (Lamco stays post-boot), and the pending xrdp-block cards
+            // the wayrdp branch cards must appear in the PostBoot region
+            // (wayrdp stays post-boot), and the pending xrdp-block cards
             // (240-270, now inapplicable) must be removed from the
             // Customize (chroot) region where they were built.
             var wizard = NewWizard(KaliDisk(), new VmCustomizations { RdpBackend = RdpBackend.Auto });
             var vm = new DeployPageViewModel(wizard, NullLogger.Instance, configurableSteps: null, Planner);
 
             // Before resolution: resolver card present (in Customize), no
-            // Lamco card.
+            // wayrdp card.
             Assert.IsNotNull(vm.FindPhase(DeployPageViewModel.SubAutoRdpResolve));
-            Assert.IsNull(vm.FindPhase(DeployPageViewModel.SubInstallLamcoRdp));
+            Assert.IsNull(vm.FindPhase(DeployPageViewModel.SubInstallWayrdpRdp));
             Assert.IsNotNull(vm.FindPhase(PostBootStepPlanner.CardId(Steps.First(s => s.Name == "Force X11 Display Server"))),
-                "under Auto (unresolved) the xrdp block is applicable (gate: != Lamco) — its cards are present");
+                "under Auto (unresolved) the xrdp block is applicable (gate: != Wayrdp) — its cards are present");
 
-            // The resolver ran in the chroot: Auto → Lamco. Mirror the real
+            // The resolver ran in the chroot: Auto → wayrdp. Mirror the real
             // protocol: the presenter ACTIVATED the resolver's card when it
             // reported, so at reconcile time the card is Active (kept);
             // only Pending cards whose step turned inapplicable are removed.
             vm.ActivatePhase(DeployPageViewModel.SubAutoRdpResolve);
-            wizard.Customizations.RdpBackend = RdpBackend.Lamco;
+            wizard.Customizations.RdpBackend = RdpBackend.Wayrdp;
             vm.ReconcilePostBootSteps();
 
-            Assert.IsNotNull(vm.FindPhase(DeployPageViewModel.SubInstallLamcoRdp),
-                "the Lamco install card must be backfilled after resolution");
+            Assert.IsNotNull(vm.FindPhase(DeployPageViewModel.SubInstallWayrdpRdp),
+                "the wayrdp install card must be backfilled after resolution");
             Assert.IsNotNull(vm.FindPhase(DeployPageViewModel.SubEnableAutologin));
             Assert.IsNotNull(vm.FindPhase(DeployPageViewModel.SubStartGraphicalSession));
             Assert.IsNull(vm.FindPhase(PostBootStepPlanner.CardId(Steps.First(s => s.Name == "Force X11 Display Server"))),
-                "the pending xrdp-block cards must be removed once the backend resolves to Lamco");
+                "the pending xrdp-block cards must be removed once the backend resolves to wayrdp");
 
-            // POSITION, not just presence: the Lamco branch cards (post-boot,
+            // POSITION, not just presence: the wayrdp branch cards (post-boot,
             // in plan order) sit below the KVP gate card; the resolver's
             // card remains in the Customize region as completed history.
             var postBootCards = vm.Phases
@@ -131,12 +131,12 @@ namespace VMCreate.Tests.GUI
             Assert.IsFalse(postBootCards.Contains(DeployPageViewModel.SubAutoRdpResolve),
                 "the resolver no longer duplicates into the post-boot list");
             Assert.IsTrue(
-                postBootCards.IndexOf(DeployPageViewModel.SubInstallLamcoRdp) < postBootCards.IndexOf(DeployPageViewModel.SubEnableAutologin)
+                postBootCards.IndexOf(DeployPageViewModel.SubInstallWayrdpRdp) < postBootCards.IndexOf(DeployPageViewModel.SubEnableAutologin)
                 && postBootCards.IndexOf(DeployPageViewModel.SubEnableAutologin) < postBootCards.IndexOf(DeployPageViewModel.SubStartGraphicalSession),
-                "the Lamco branch cards must keep their plan order (install → autologin → session)");
+                "the wayrdp branch cards must keep their plan order (install → autologin → session)");
             Assert.IsTrue(
                 postBootCards.IndexOf(DeployPageViewModel.SubStartGraphicalSession) < postBootCards.IndexOf(DeployPageViewModel.SubWaitForKvpHeartbeat),
-                "the Lamco branch cards must stay below the KVP gate card");
+                "the wayrdp branch cards must stay below the KVP gate card");
         }
 
         [TestMethod]
@@ -150,7 +150,7 @@ namespace VMCreate.Tests.GUI
             vm.ActivatePhase(DeployPageViewModel.SubAutoRdpResolve);
             vm.CompletePhase(DeployPageViewModel.SubAutoRdpResolve);
 
-            wizard.Customizations.RdpBackend = RdpBackend.Lamco;
+            wizard.Customizations.RdpBackend = RdpBackend.Wayrdp;
             vm.ReconcilePostBootSteps();
 
             Assert.AreEqual(DeploymentPhaseStatus.Completed, resolverCard!.Status,
@@ -245,7 +245,7 @@ namespace VMCreate.Tests.GUI
             //
             // The sequence is synthesized by walking the planner exactly as
             // PostBootCustomizationService does — live IsApplicable, the
-            // resolver's in-place Auto→Lamco flip applied at its position in
+            // resolver's in-place Auto→Wayrdp flip applied at its position in
             // the sequence — so the GUI sees precisely what a real
             // Auto-resolution deployment reports.
             var customizations = new VmCustomizations
@@ -299,7 +299,7 @@ namespace VMCreate.Tests.GUI
                 Planner.GetChrootOnlySteps(wizard.SelectedItem, customizations).Select(s => s.Name),
                 StringComparer.Ordinal);
 
-            // Step reports in service order. The resolver flips Auto→Lamco mid
+            // Step reports in service order. The resolver flips Auto→Wayrdp mid
             // sequence (mirroring AutoRdpBackendResolveStep's in-place
             // mutation) so the live re-plan is exercised end to end.
             foreach (var step in Planner.GetOrderedCandidates(StepPlatform.Linux))
@@ -315,7 +315,7 @@ namespace VMCreate.Tests.GUI
                         Phase = VmDeploymentPhase.PostBoot,
                         StepName = step.Name
                     });
-                    customizations.RdpBackend = RdpBackend.Lamco; // resolver's in-place mutation
+                    customizations.RdpBackend = RdpBackend.Wayrdp; // resolver's in-place mutation
                     continue;
                 }
 

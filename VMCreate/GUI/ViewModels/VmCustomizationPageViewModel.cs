@@ -84,9 +84,9 @@ namespace VMCreate
         /// <summary>
         /// The RDP server backend selected by the user: Auto (default,
         /// detected in the guest at post-boot), xrdp (disables Wayland),
-        /// Lamco (Wayland-native), or None. Bound to a 4-way radio group
-        /// in the Remote Access card. <see cref="LamcoOptionVisible"/>
-        /// hides the Lamco radio on unsupported distros.
+        /// wayrdp (Wayland-native), or None. Bound to a 4-way radio group
+        /// in the Remote Access card. <see cref="WayrdpOptionVisible"/>
+        /// hides the wayrdp radio on unsupported images.
         /// </summary>
         public RdpBackend SelectedRdpBackend
         {
@@ -100,7 +100,6 @@ namespace VMCreate
                 // xrdp → Auto after picking GNOME) must move the check too.
                 OnPropertyChanged(nameof(IsRdpBackendAuto));
                 OnPropertyChanged(nameof(IsRdpBackendXrdp));
-                OnPropertyChanged(nameof(IsRdpBackendLamco));
                 OnPropertyChanged(nameof(IsRdpBackendWayrdp));
                 OnPropertyChanged(nameof(IsRdpBackendNone));
                 OnPropertyChanged(nameof(ConfigureXrdp));
@@ -138,12 +137,6 @@ namespace VMCreate
             set { if (value) PickRdpBackend(RdpBackend.Xrdp); }
         }
 
-        public bool IsRdpBackendLamco
-        {
-            get => _selectedRdpBackend == RdpBackend.Lamco;
-            set { if (value) PickRdpBackend(RdpBackend.Lamco); }
-        }
-
         public bool IsRdpBackendWayrdp
         {
             get => _selectedRdpBackend == RdpBackend.Wayrdp;
@@ -168,19 +161,10 @@ namespace VMCreate
         }
 
         /// <summary>
-        /// True when the selected gallery item supports the Lamco RDP Server
-        /// backend (Debian family: Ubuntu, Debian, Parrot — the install is a
-        /// pinned amd64 Debian deb). Hides the Lamco radio on unsupported
-        /// distros. Evaluated from the
-        /// <see cref="GalleryItem.LinuxDistro"/> metadata hint (no live shell yet).
-        /// </summary>
-        public bool LamcoOptionVisible => SelectedItem?.SupportsLamco() ?? false;
-
-        /// <summary>
         /// True when the wayrdp radio should render: a wayrdp-targetable
-        /// gallery item (Omarchy, or Kali / Parrot for the KDE backend — the
-        /// install curls a pinned public release asset, so the backend works
-        /// from the GUI end-to-end). Same shape as <see cref="LamcoOptionVisible"/>.
+        /// gallery item (Omarchy; Kali, Parrot or BlackArch for the KDE and
+        /// GNOME backends). Evaluated from the
+        /// <see cref="GalleryItem.LinuxDistro"/> metadata hint (no live shell yet).
         /// </summary>
         public bool WayrdpOptionVisible => SelectedItem?.SupportsWayrdp() ?? false;
 
@@ -225,7 +209,7 @@ namespace VMCreate
         /// <summary>
         /// The desktop that will actually be active after deployment: the
         /// selected one, or the catalog default when none was picked. Drives
-        /// the RDP-backend coupling (Lamco needs a Lamco-capable desktop).
+        /// the RDP-backend coupling (wayrdp needs a desktop it can serve).
         /// </summary>
         public DesktopEnvironmentOption? EffectiveDesktop
         {
@@ -241,20 +225,10 @@ namespace VMCreate
         }
 
         /// <summary>
-        /// True when the Lamco radio is selectable: the distro supports
-        /// Lamco AND the effective desktop is Lamco-capable (Wayland session
-        /// + supported portal stack). An X11-only desktop (e.g. Xfce) can
-        /// never be served by the Wayland-native Lamco server.
-        /// </summary>
-        public bool LamcoOptionEnabled =>
-            LamcoOptionVisible
-            && (_desktopCatalog == null || (EffectiveDesktop?.LamcoSupported ?? false));
-
-        /// <summary>
         /// True when the Auto-backend hint should render: only meaningful
         /// when a desktop catalog influences the outcome.
         /// </summary>
-        public bool ShowAutoRdpHint => ShowDesktopOptions && LamcoOptionVisible;
+        public bool ShowAutoRdpHint => ShowDesktopOptions && WayrdpOptionVisible;
 
         /// <summary>
         /// Predictive hint under the Auto radio: what Auto will resolve to
@@ -265,23 +239,23 @@ namespace VMCreate
         {
             get
             {
-                if (!LamcoOptionVisible)
+                if (!WayrdpOptionVisible)
                     return "";
                 if (WayrdpOptionEnabled && EffectiveDesktop?.Id == "gnome"
                     && SelectedItem?.LinuxDistro.SupportsWayrdpGnome() == true)
-                    return "This desktop is GNOME — Auto will install wayrdp (GNOME 50+; the Lamco RDP Server otherwise).";
+                    return "This desktop is GNOME — Auto will install wayrdp (GNOME 50+).";
                 if (WayrdpOptionEnabled && SelectedItem?.LinuxDistro.SupportsWayrdpKde() == true)
-                    return "This desktop is KDE Plasma — Auto will install wayrdp (Plasma 6.3+; the Lamco RDP Server otherwise).";
-                return LamcoOptionEnabled
-                    ? "This desktop runs on Wayland — Auto will install the Lamco RDP Server (xrdp needs X11)."
-                    : "This desktop is X11-only — Auto will install xrdp (the Lamco RDP Server needs Wayland).";
+                    return "This desktop is KDE Plasma — Auto will install wayrdp (Plasma 6.3+).";
+                return EffectiveDesktop?.XrdpSupported ?? true
+                    ? "This desktop is X11-only — Auto will install xrdp (wayrdp needs Wayland)."
+                    : "This desktop runs on Wayland, which wayrdp does not serve here — Auto will leave the VM without RDP (xrdp needs X11).";
             }
         }
 
         /// <summary>
         /// The selected desktop id (null = keep the stock desktop). Set by
         /// the radio group via <see cref="SelectDesktop"/>; changing it
-        /// re-evaluates the Lamco coupling: an explicit Lamco choice that
+        /// re-evaluates the RDP coupling: an explicit backend choice that
         /// becomes impossible is reset to Auto rather than failing at
         /// deploy time.
         /// </summary>
@@ -293,7 +267,6 @@ namespace VMCreate
                 if (SetProperty(ref _selectedDesktopEnvironmentId, value))
                 {
                     OnPropertyChanged(nameof(EffectiveDesktop));
-                    OnPropertyChanged(nameof(LamcoOptionEnabled));
                     OnPropertyChanged(nameof(XrdpOptionEnabled));
                     OnPropertyChanged(nameof(WayrdpOptionEnabled));
                     OnPropertyChanged(nameof(AutoRdpHint));
@@ -314,14 +287,10 @@ namespace VMCreate
             {
                 RdpBackend.Xrdp when !XrdpOptionEnabled =>
                     $"xrdp needs an X11 desktop and {EffectiveDesktop?.DisplayName} runs on Wayland, so Remote Access was set to Auto.",
-                RdpBackend.Lamco when !LamcoOptionEnabled && LamcoOptionVisible =>
-                    $"The Lamco RDP Server needs a Wayland desktop and {EffectiveDesktop?.DisplayName ?? "this desktop"} is X11-only, so Remote Access was set to Auto.",
-                RdpBackend.Lamco when !LamcoOptionVisible =>
-                    "The Lamco RDP Server is not available for this image, so Remote Access was set to Auto.",
                 RdpBackend.Wayrdp when !WayrdpOptionVisible =>
-                    "wayrdp supports Hyprland (Omarchy) and KDE Plasma on Kali and Parrot at this time, so Remote Access was set to Auto.",
+                    "wayrdp supports Hyprland (Omarchy), KDE Plasma on Kali, Parrot and BlackArch, and GNOME on Kali and BlackArch at this time, so Remote Access was set to Auto.",
                 RdpBackend.Wayrdp when !WayrdpOptionEnabled =>
-                    $"wayrdp needs KDE Plasma on this image and {EffectiveDesktop?.DisplayName ?? "this desktop"} is not, so Remote Access was set to Auto.",
+                    $"wayrdp needs KDE Plasma or GNOME on this image and {EffectiveDesktop?.DisplayName ?? "this desktop"} is neither, so Remote Access was set to Auto.",
                 _ => null,
             };
             if (reason == null)

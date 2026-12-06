@@ -9,7 +9,7 @@ namespace VMCreate.Tests.HyperV.Steps
     /// <summary>
     /// Ships-with contract tests for <c>detect_display_server.sh</c> — the
     /// in-guest probe that decides whether an RDP-Auto deployment lands on
-    /// the Wayland-native Lamco server or on xrdp. The script is deployed
+    /// wayrdp or on xrdp. The script is deployed
     /// to real VMs as root; these tests pin the load-bearing branches of
     /// its detection logic so a regression fails here instead of silently
     /// misrouting every future Auto deployment.
@@ -18,7 +18,7 @@ namespace VMCreate.Tests.HyperV.Steps
     /// covers syntax; these tests pin CONTENT: the SDDM branch shipped as
     /// a release blocker fix because stock Plasma 6 guests (Parrot KDE,
     /// Debian KDE, Kali KDE) matched nothing in update-alternatives and no
-    /// GDM, and fell through to the x11 verdict — losing the Lamco path.
+    /// GDM, and fell through to the x11 verdict — losing the Wayland path.
     /// </para>
     /// </summary>
     [TestClass]
@@ -45,7 +45,7 @@ namespace VMCreate.Tests.HyperV.Steps
             // The SDDM branch exists and is gated on the binary being present
             StringAssert.Contains(script, "command -v sddm",
                 "the script must have an SDDM branch — stock Plasma 6 guests skipped " +
-                "update-alternatives AND gdm, and fell through to x11, losing the Lamco path");
+                "update-alternatives AND gdm, and fell through to x11, losing the Wayland path");
 
             // Both SDDM config locations must be consulted (conf.d overrides)
             StringAssert.Contains(script, "/etc/sddm.conf",
@@ -87,7 +87,7 @@ namespace VMCreate.Tests.HyperV.Steps
         public void Script_GdmCase_FindsArchGdm()
         {
             // Debian names the binary gdm3, Arch gdm. Checking only gdm3 left
-            // BlackArch GNOME at x11, and Auto chose Lamco instead of wayrdp.
+            // BlackArch GNOME at x11, and Auto did not choose wayrdp.
             var script = LoadScript();
             StringAssert.Contains(script, "command -v gdm3 || command -v gdm;");
         }

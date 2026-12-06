@@ -57,12 +57,11 @@ namespace VMCreate.Tests.GalleryTests
         public async Task OpenSuseTumbleweed_LoadGalleryItems_SetsOpenSuseDistroHint()
         {
             // The LinuxDistro hint drives pre-deployment UI gating. openSUSE
-            // is classified but NOT Lamco-supported: the install path is a
-            // pinned amd64 Debian deb and the fork pipeline ships no rpms.
+            // is classified but NOT wayrdp-supported (rpm lineage).
             var item = (await new OpenSuseTumbleweed().LoadGalleryItems())[0];
 
             Assert.AreEqual(LinuxDistro.OpenSuse, item.LinuxDistro);
-            Assert.IsFalse(item.SupportsLamco());
+            Assert.IsFalse(item.SupportsWayrdp());
         }
 
         [TestMethod]
@@ -299,10 +298,10 @@ namespace VMCreate.Tests.GalleryTests
                 Assert.AreEqual("false", item.SecureBoot);
                 Assert.AreEqual("26.03", item.Version);
                 Assert.IsFalse(item.IsRecommended, $"Athena items must not be recommended: '{item.Name}'");
-                // The Arch Athena installs Lamco via the fork's pacman
-                // package; the Nix Athena has no installable backend.
-                Assert.AreEqual(item.LinuxDistro == LinuxDistro.Arch, item.SupportsLamco(),
-                    $"Lamco capability mismatch on '{item.Name}' (distro {item.LinuxDistro})");
+                // The Arch Athena can take wayrdp; the Nix Athena has no
+                // installable backend.
+                Assert.AreEqual(item.LinuxDistro == LinuxDistro.Arch, item.LinuxDistro.SupportsWayrdp(),
+                    $"wayrdp capability mismatch on '{item.Name}' (distro {item.LinuxDistro})");
                 Assert.IsFalse(string.IsNullOrEmpty(item.SymbolUri),
                     $"SymbolUri (embedded athena-logo.svg) missing on '{item.Name}'");
                 Assert.IsFalse(string.IsNullOrEmpty(item.ThumbnailUri),

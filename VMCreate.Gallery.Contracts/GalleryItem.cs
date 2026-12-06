@@ -97,7 +97,7 @@ namespace VMCreate
         /// <summary>
         /// Hint identifying the Linux distribution family of this gallery item.
         /// Populated by gallery loaders so customization steps and the pre-deployment
-        /// UI can gate distribution-specific options (e.g. Lamco RDP Server) without
+        /// UI can gate distribution-specific options (e.g. wayrdp) without
         /// requiring a live SSH shell. Defaults to <see cref="LinuxDistro.Unknown"/>
         /// for Windows VMs and unclassified Linux images. Re-verified at execution
         /// time by <see cref="DistroDetector"/>. Ignored for Windows items.

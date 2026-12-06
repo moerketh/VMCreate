@@ -2,8 +2,8 @@ namespace VMCreate
 {
     /// <summary>
     /// The display-server reality of a desktop environment — the coupling
-    /// point between the desktop choice and the RDP backend. Lamco
-    /// (<see cref="RdpBackend.Lamco"/>) is Wayland-native and needs a graphical
+    /// point between the desktop choice and the RDP backend. wayrdp
+    /// (<see cref="RdpBackend.Wayrdp"/>) is Wayland-native and needs a graphical
     /// Wayland session; xrdp disables Wayland and forces X11. An X11-only
     /// desktop (e.g. Xfce) therefore forces the RDP solution to xorgxrdp.
     /// </summary>
@@ -11,14 +11,14 @@ namespace VMCreate
     {
         /// <summary>
         /// A fresh graphical login lands on Wayland by default (GNOME 45+,
-        /// KDE Plasma 6). Lamco-capable when the distro also supports it.
+        /// KDE Plasma 6). wayrdp-capable when the distro also supports it.
         /// </summary>
         WaylandDefault,
 
         /// <summary>
         /// No Wayland session exists for this desktop (Xfce, MATE, LXQt,
-        /// LXDE, Budgie, Cinnamon default) — X11 always. The Lamco RDP
-        /// backend cannot serve these desktops.
+        /// LXDE, Budgie, Cinnamon default) — X11 always. wayrdp cannot
+        /// serve these desktops.
         /// </summary>
         X11Only,
 

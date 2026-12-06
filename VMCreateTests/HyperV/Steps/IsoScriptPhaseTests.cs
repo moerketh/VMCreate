@@ -260,7 +260,7 @@ bash /opt/vmcreate/clone_disk.sh finalize
 
         private static string LoadEmbeddedScript(string scriptFileName)
         {
-            var assembly = typeof(global::VMCreate.InstallLamcoRdpStep).Assembly;
+            var assembly = typeof(global::VMCreate.InstallWayrdpRdpStep).Assembly;
             string suffix = "." + scriptFileName;
             foreach (var name in assembly.GetManifestResourceNames())
             {

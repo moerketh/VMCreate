@@ -26,22 +26,14 @@ namespace VMCreate
 
         /// <summary>
         /// The display server a fresh login on this desktop lands on. Drives
-        /// the Lamco/xrdp coupling in the customization UI and the Auto-hint.
+        /// the wayrdp/xrdp coupling in the customization UI and the Auto-hint.
         /// </summary>
         public DesktopDisplayServer DisplayServer { get; init; }
 
         /// <summary>
-        /// True when the Lamco RDP Server can serve this desktop — requires
-        /// a Wayland session AND a supported portal implementation
-        /// (GNOME 45+, KDE Plasma 6.3+).
-        /// </summary>
-        public bool LamcoSupported { get; init; }
-
-        /// <summary>
         /// True when a wayrdp backend can serve this desktop: KDE Plasma 6.3+
-        /// on a validated distro (Kali, Parrot) or GNOME 50+ (Kali). Auto
-        /// prefers wayrdp over Lamco there; the guest's actual KWin / GNOME
-        /// version is re-checked at resolve time.
+        /// or GNOME 50+ on a validated distro (Kali, Parrot, BlackArch). The
+        /// guest's actual KWin / GNOME version is re-checked at resolve time.
         /// </summary>
         public bool WayrdpSupported { get; init; }
 
@@ -49,7 +41,7 @@ namespace VMCreate
         /// True when xrdp can serve this desktop: only X11-only desktops
         /// (Xfce). xrdp on a Wayland-default desktop means forcing it onto
         /// X11 — GNOME 49+ has no X11 session left at all, and KDE's X11
-        /// session is a side path. A Wayland desktop gets Lamco (or Auto)
+        /// session is a side path. A Wayland desktop gets wayrdp (or Auto)
         /// instead; images without a catalog keep the Force X11 fallback.
         /// </summary>
         public bool XrdpSupported => DisplayServer == DesktopDisplayServer.X11Only;

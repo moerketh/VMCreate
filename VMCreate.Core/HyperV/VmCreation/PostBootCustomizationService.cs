@@ -114,9 +114,9 @@ namespace VMCreate.HyperV.VmCreation
             // IsApplicable is deliberately evaluated LIVE inside the loop:
             // RdpBackend.Auto is rewritten to a concrete backend mid-run by
             // AutoRdpBackendResolveStep (Order 232), and the
-            // backend-dependent steps (Lamco install 235, autologin 238,
+            // backend-dependent steps (wayrdp install 237, autologin 238,
             // xrdp block 240-270) must react to the resolved backend — both
-            // the newly-applicable Lamco side and the suddenly-inapplicable
+            // the newly-applicable wayrdp side and the suddenly-inapplicable
             // xrdp side. A pre-loop snapshot of IsApplicable would freeze the
             // Auto state into every later step's decision and defeat the
             // whole point of runtime resolution. HasLinuxPostBootSteps

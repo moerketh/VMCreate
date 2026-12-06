@@ -10,9 +10,9 @@ namespace VMCreate
     /// Installs and configures wayrdp (MIT Wayland-native RDP server on
     /// FreeRDP 3) on the guest VM.
     /// <para>
-    /// wayrdp is the replacement for the Lamco fork: same high-level shape
-    /// (post-boot SSH install, systemd USER unit, kept-Wayland headless
-    /// capture) but on our own FreeRDP 3 protocol stack with
+    /// wayrdp is the project's own RDP server (post-boot SSH install,
+    /// systemd USER unit, kept-Wayland headless capture) on a FreeRDP 3
+    /// protocol stack with
     /// compositor-specific backends — the wlroots backend drives Hyprland
     /// via <c>hyprctl output create headless</c> + ext-image-copy-capture.
     /// </para>
@@ -21,9 +21,8 @@ namespace VMCreate
     /// so the guest downloads the PINNED release asset itself — the script
     /// curls <c>releases/latest/download/wayrdp-&lt;ver&gt;-linux-x86_64.tar.gz</c>
     /// and verifies it against the sha256 pinned in
-    /// <c>install_wayrdp.sh</c> before installing — the same
-    /// pinned-URL-and-digest contract as <see cref="InstallLamcoRdpStep"/>'s
-    /// fork-deb download, including the refuse-on-mismatch rule.
+    /// <c>install_wayrdp.sh</c> before installing, and refuses on a
+    /// mismatch.
     /// </para>
     /// <para>
     /// Gating: only when <see cref="VmCustomizations.RdpBackend"/> is
@@ -31,18 +30,18 @@ namespace VMCreate
     /// <see cref="LinuxDistroExtensions.SupportsWayrdp(GalleryItem)"/>
     /// (Debian-family or Arch-family — anywhere the distro packages ship
     /// FreeRDP 3, which wayrdp links at runtime). The runtime distro
-    /// re-verification (DistroDetector) is shared with the Lamco path: the
+    /// re-verification (DistroDetector) is shared with the Auto resolver: the
     /// gallery distro hint is only a hint; a mismatched hint fails here
     /// rather than inside a root-run script.
     /// </para>
     /// <para>
     /// Selected explicitly, or by <see cref="AutoRdpBackendResolveStep"/>
-    /// for Hyprland on Omarchy, KDE Plasma 6.3+ on Kali / Parrot and
-    /// GNOME 50+ on Kali.
-    /// Runs at Order 237 (between the Lamco install at 235 and the
+    /// for Hyprland on Omarchy, KDE Plasma 6.3+ on Kali / Parrot / BlackArch
+    /// and GNOME 50+ on Kali / BlackArch.
+    /// Runs at Order 237 (after the xrdp backfill at 236 and before
     /// <see cref="EnableGraphicalAutologinStep"/> at 238 — wayrdp's user
-    /// unit is installed before the session is brought up). The result
-    /// contract mirrors the Lamco step: the guest prints a terminal
+    /// unit is installed before the session is brought up). Result
+    /// contract: the guest prints a terminal
     /// <c>WAYRDP_RESULT=ok|degraded</c> line and a zero-exit run missing
     /// that line is treated as failure.
     /// </para>
@@ -73,7 +72,7 @@ namespace VMCreate
             // the digest pinned in the script itself, so the host injects
             // no package data.
 
-            // Same autologin-user contract as InstallLamcoRdpStep: the C#
+            // Autologin-user contract: the C#
             // side is the authoritative source; a blank field falls back to
             // the script's /etc/passwd scan.
             if (!string.IsNullOrWhiteSpace(item?.InitialUsername))
@@ -109,7 +108,7 @@ namespace VMCreate
                 logger.LogWarning("Gallery item has no InitialPassword for VM {VMName}; the wayrdp NLA SAM will NOT be seeded — the unit will refuse to start until a SAM is provisioned manually.", shell.VmName);
             }
 
-            // Runtime distro re-verification, identical to the Lamco path:
+            // Runtime distro re-verification:
             // distinguish a verdict (Unknown = guest answered, not supported)
             // from no-verdict (null = SSH read failed; retry once).
             LinuxDistro? detected = null;
@@ -136,7 +135,8 @@ namespace VMCreate
             }
 
             // /tmp hardening: unpredictable guest path + tightened
-            // ownership/perms before execution — see InstallLamcoRdpStep.
+            // ownership/perms before execution, so a local user cannot swap
+            // the file between copy and run (TOCTOU).
             string guestScript = $"/tmp/install_wayrdp_{Guid.NewGuid():N}.sh";
             await shell.CopyContentAsync(script, guestScript, ct);
 
@@ -149,7 +149,7 @@ namespace VMCreate
                 TimeSpan.FromMinutes(20), ct);
 
             // Result contract: the script prints a machine-readable terminal
-            // line (WAYRDP_RESULT=ok|degraded), mirroring InstallLamcoRdpStep.
+            // line (WAYRDP_RESULT=ok|degraded).
             // Hard failures exit non-zero before the line appears
             // (RunCommandAsync throws), and a missing line on a zero-exit run
             // is treated as failed: a completely swallowed install must not

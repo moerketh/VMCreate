@@ -10,7 +10,7 @@ namespace VMCreate.Tests.HyperV.Steps
     /// GNOME): the chain ran in the ISO chroot under the unresolved Auto,
     /// force_x11.sh pre-seeded gdm3's WaylandEnable=false, the switched
     /// GNOME came up X11-only, and the resolver then picked xrdp instead
-    /// of Lamco.
+    /// of a Wayland backend.
     /// </summary>
     [TestClass]
     public sealed class XrdpChainAutoDeferralTests
@@ -57,8 +57,6 @@ namespace VMCreate.Tests.HyperV.Steps
             // Stock-desktop Auto keeps the historical chroot behaviour.
             Assert.IsTrue(step.IsApplicable(KaliItem, new VmCustomizations { RdpBackend = RdpBackend.Auto }));
             Assert.IsTrue(step.IsApplicable(KaliItem, null));
-            Assert.IsFalse(step.IsApplicable(KaliItem,
-                new VmCustomizations { RdpBackend = RdpBackend.Lamco, DesktopEnvironmentId = "kde" }));
             Assert.IsFalse(step.IsApplicable(KaliItem, new VmCustomizations { RdpBackend = RdpBackend.Wayrdp }));
         }
     }

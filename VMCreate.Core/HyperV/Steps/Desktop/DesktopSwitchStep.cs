@@ -20,7 +20,7 @@ namespace VMCreate
     /// desktop running during the swap, nothing can log into the half-built
     /// desktop. (Live: Enhanced Session reached the image's stock xrdp
     /// mid-switch, xrdp started the new KDE nested on its own X server, and
-    /// the orphaned session outlived xrdp and wedged the Lamco install.) The
+    /// the orphaned session outlived xrdp and wedged the RDP install.) The
     /// first boot then comes up in the chosen desktop directly. Both scripts
     /// only touch packages, files and enable-state there; the desktops come
     /// from the distro's own repos (on BlackArch the official Arch repos, so

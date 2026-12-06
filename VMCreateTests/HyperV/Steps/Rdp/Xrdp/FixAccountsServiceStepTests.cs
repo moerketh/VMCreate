@@ -119,12 +119,11 @@ namespace VMCreate.Tests.HyperV.Steps
         [TestMethod]
         public void IsApplicable_FalseForWaylandNativeBackends()
         {
-            // AccountsService XSession Wayland-to-X11 rewrite is xrdp-only; Lamco keeps Wayland.
+            // AccountsService XSession Wayland-to-X11 rewrite is xrdp-only; wayrdp keeps Wayland.
             Assert.IsTrue(_step.IsApplicable(null, null));
             Assert.IsTrue(_step.IsApplicable(new GalleryItem(), new VmCustomizations()));
             Assert.IsTrue(_step.IsApplicable(new GalleryItem(), new VmCustomizations { RdpBackend = RdpBackend.Xrdp }));
             Assert.IsTrue(_step.IsApplicable(new GalleryItem(), new VmCustomizations { RdpBackend = RdpBackend.None }));
-            Assert.IsFalse(_step.IsApplicable(new GalleryItem(), new VmCustomizations { RdpBackend = RdpBackend.Lamco }));
             Assert.IsFalse(_step.IsApplicable(new GalleryItem(), new VmCustomizations { RdpBackend = RdpBackend.Wayrdp }));
         }
     }

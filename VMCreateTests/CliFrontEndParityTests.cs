@@ -121,7 +121,7 @@ namespace VMCreate.Tests
             Assert.IsTrue(cliSteps.Contains(typeof(DesktopSwitchStep)),
                 "CLI step discovery is missing DesktopSwitchStep — the desktop switch from --desktop would never run.");
             Assert.IsTrue(cliSteps.Contains(typeof(StartGraphicalSessionStep)),
-                "CLI step discovery is missing StartGraphicalSessionStep — Lamco deployments would end at the greeter needing a manual reboot.");
+                "CLI step discovery is missing StartGraphicalSessionStep — wayrdp deployments would end at the greeter needing a manual reboot.");
         }
 
         [TestMethod]

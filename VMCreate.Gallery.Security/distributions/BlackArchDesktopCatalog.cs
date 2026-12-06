@@ -13,14 +13,12 @@ namespace VMCreate.Gallery
     /// existence against the live pacman databases — the authoritative source
     /// is the distro itself, not this catalog.
     /// <para>
-    /// <see cref="DesktopEnvironmentOption.LamcoSupported"/> is
-    /// <see langword="true"/> on the Wayland-default options (KDE, GNOME): on
-    /// the Arch lineage the Lamco RDP Server installs from the fork pipeline's
-    /// pacman package (<c>pacman -U</c>), and these desktops ship a Wayland
-    /// session Lamco can capture via Portal + PipeWire. It is
+    /// <see cref="DesktopEnvironmentOption.WayrdpSupported"/> is
+    /// <see langword="true"/> on the Wayland-default options (KDE, GNOME),
+    /// which wayrdp's KDE and GNOME backends serve. It is
     /// <see langword="false"/> on <c>no-desktop</c> (headless — no graphical
-    /// session exists for a Lamco/RDP backend to serve) and on <c>xfce</c>
-    /// (X11-only — Lamco is Wayland-native). Those options route to
+    /// session exists for an RDP backend to serve) and on <c>xfce</c>
+    /// (X11-only — wayrdp is Wayland-native). Those options route to
     /// <c>xrdp</c>/SSH instead.
     /// </para>
     /// </summary>
@@ -36,7 +34,6 @@ namespace VMCreate.Gallery
             DisplayName = "No desktop",
             Description = "Headless — the stock Arch cloud image. No desktop environment is installed; access over SSH only (no RDP backend).",
             DisplayServer = DesktopDisplayServer.X11Only,
-            LamcoSupported = false,
             IsDefault = true,
             Packages = new List<string>(),
             PackagesToRemove = new List<string>(),
@@ -51,7 +48,6 @@ namespace VMCreate.Gallery
             DisplayName = "Xfce",
             Description = "Lightweight desktop. X11 only — no Wayland session, so RDP always resolves to xorgxrdp.",
             DisplayServer = DesktopDisplayServer.X11Only,
-            LamcoSupported = false,
             IsDefault = false,
             Packages = new List<string> { "xfce4", "lightdm", "lightdm-gtk-greeter" },
             PackagesToRemove = new List<string>(),
@@ -64,9 +60,8 @@ namespace VMCreate.Gallery
         {
             Id = "kde",
             DisplayName = "KDE Plasma",
-            Description = "Full-featured modern desktop, Wayland by default since Plasma 6. wayrdp and Lamco RDP Server work with Plasma 6.3+.",
+            Description = "Full-featured modern desktop, Wayland by default since Plasma 6. wayrdp works with Plasma 6.3+.",
             DisplayServer = DesktopDisplayServer.WaylandDefault,
-            LamcoSupported = true,
             WayrdpSupported = true,
             IsDefault = false,
             Packages = new List<string> { "plasma", "sddm" },
@@ -80,9 +75,8 @@ namespace VMCreate.Gallery
         {
             Id = "gnome",
             DisplayName = "GNOME",
-            Description = "Clean modern desktop, Wayland by default since GNOME 40. wayrdp works with GNOME 50+, Lamco RDP Server with GNOME 45+.",
+            Description = "Clean modern desktop, Wayland by default since GNOME 40. wayrdp works with GNOME 50+.",
             DisplayServer = DesktopDisplayServer.WaylandDefault,
-            LamcoSupported = true,
             WayrdpSupported = true,
             IsDefault = false,
             Packages = new List<string> { "gnome", "gdm" },
