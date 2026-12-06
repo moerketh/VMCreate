@@ -22,7 +22,7 @@ namespace VMCreate
         private GalleryItem? _selectedItem;
         private bool _isLoading = true;
         private string? _errorMessage;
-        private bool _showIsoInstallers;
+        private bool _showManualInstallIsos;
         private string? _galleryStatusText;
         private string? _galleryStatusToolTip;
 
@@ -96,13 +96,16 @@ namespace VMCreate
             set => SetProperty(ref _isLoading, value);
         }
 
-        /// <summary>When true, ISO installer images are visible in the gallery list.</summary>
-        public bool ShowIsoInstallers
+        /// <summary>
+        /// When true, manual-install ISOs (<see cref="GalleryItem.RequiresManualInstall"/>)
+        /// are visible in the gallery list.
+        /// </summary>
+        public bool ShowManualInstallIsos
         {
-            get => _showIsoInstallers;
+            get => _showManualInstallIsos;
             set
             {
-                if (SetProperty(ref _showIsoInstallers, value))
+                if (SetProperty(ref _showManualInstallIsos, value))
                     ApplyFilter();
             }
         }
@@ -158,7 +161,7 @@ namespace VMCreate
         {
             string filter = _searchText?.Trim().ToLower() ?? string.Empty;
             bool hasTextFilter = !string.IsNullOrEmpty(filter);
-            bool hideIso = !_showIsoInstallers;
+            bool hideIso = !_showManualInstallIsos;
 
             if (!hasTextFilter && !hideIso)
             {
@@ -170,12 +173,13 @@ namespace VMCreate
                 {
                     if (obj is not GalleryItem item) return false;
 
-                    // Hide ISO installers unless the user toggled them on.
-                    // Always show recommended items and ISOs with an automated
-                    // install path (Windows unattend.xml, Omarchy cidata seed) —
-                    // those deploy hands-off despite being ISO media.
+                    // Hide manual-install ISOs unless the user toggled them
+                    // on. Always show recommended items, ISOs VMCreate installs
+                    // unattended (Omarchy's cidata seed) and live ISOs that run
+                    // from RAM: those deploy hands-off despite being ISO media.
+                    // Unknown formats stay hidden too.
                     if (hideIso && !item.IsPreInstalled && !item.IsRecommended
-                        && !item.HasUnattendedInstallPath) return false;
+                        && !item.HasUnattendedInstallPath && !item.IsDiskless) return false;
 
                     // Text search across name, publisher and description
                     if (hasTextFilter)
@@ -188,7 +192,7 @@ namespace VMCreate
                     return true;
                 };
             }
-            _logger.LogDebug("Applied search filter: {Filter}, ShowIso: {ShowIso}", filter, _showIsoInstallers);
+            _logger.LogDebug("Applied search filter: {Filter}, ShowIso: {ShowIso}", filter, _showManualInstallIsos);
         }
 
         private void OnNext()

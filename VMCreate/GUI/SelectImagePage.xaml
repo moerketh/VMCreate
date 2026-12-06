@@ -154,12 +154,12 @@
             </ScrollViewer>
         </Grid>
         <Grid Grid.Row="2" Margin="0,10,0,0">
-            <CheckBox Content="Show ISO installers"
-                      IsChecked="{Binding ShowIsoInstallers}"
+            <CheckBox Content="Show manual-install ISOs"
+                      IsChecked="{Binding ShowManualInstallIsos}"
                       HorizontalAlignment="Left" VerticalAlignment="Center"
                       FontSize="12" Opacity="0.8"
-                      ToolTip="ISO images without an automated unattended install path require manual OS installation inside the VM"
-                      AutomationProperties.Name="Show ISO installer images"/>
+                      ToolTip="ISOs that VMCreate cannot install for you: you install the OS by hand inside the VM. ISOs with an unattended install (Omarchy) and live ISOs are always shown."
+                      AutomationProperties.Name="Show manual-install ISOs"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Content="Cancel" Command="{Binding CancelCommand}" Style="{StaticResource CommonButton}"
                     AutomationProperties.Name="Cancel wizard" IsCancel="True"/>

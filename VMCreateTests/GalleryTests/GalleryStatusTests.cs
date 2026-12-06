@@ -128,6 +128,12 @@ namespace VMCreate.Tests.GalleryTests
             Assert.AreEqual("converts", new GalleryItem { DiskUri = "https://x/i.qcow2" }.DeploySemantics);
             Assert.AreEqual("converts", new GalleryItem { DiskUri = "https://x/i.vmdk.xz" }.DeploySemantics);
             Assert.AreEqual("manual install", new GalleryItem { DiskUri = "https://x/i.iso" }.DeploySemantics);
+            Assert.AreEqual("unattended install",
+                new GalleryItem { DiskUri = "https://x/i.iso", HasUnattendedInstallPath = true }.DeploySemantics,
+                "an ISO VMCreate installs itself (Omarchy's cidata seed) is not a manual install");
+            Assert.AreEqual("runs from RAM",
+                new GalleryItem { DiskUri = "https://x/i.iso", IsDiskless = true }.DeploySemantics,
+                "a live ISO installs nothing");
         }
 
         private sealed class StubLoader : IGalleryLoader

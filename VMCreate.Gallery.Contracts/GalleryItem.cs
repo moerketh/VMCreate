@@ -280,16 +280,30 @@ namespace VMCreate
 
         /// <summary>
         /// What Deploy will actually do with this image, in the user-facing
-        /// transparency vocabulary: boots as-is / converts / manual install.
-        /// Sets expectations before the user clicks Deploy.
+        /// transparency vocabulary: boots as-is / converts / unattended install
+        /// / runs from RAM / manual install. Sets expectations before the user
+        /// clicks Deploy. An ISO is only a manual install when VMCreate has no
+        /// way to drive its installer and it isn't a live (diskless) boot.
         /// </summary>
         public string DeploySemantics => FileType switch
         {
             "VHDX" or "VHD" => "boots as-is",
             "VMDK" or "QCOW2" or "OVA" => "converts",
+            "ISO" when HasUnattendedInstallPath => "unattended install",
+            "ISO" when IsDiskless => "runs from RAM",
             "ISO" => "manual install",
             _ => "unknown format"
         };
+
+        /// <summary>
+        /// An ISO whose OS the user has to install by hand inside the VM:
+        /// VMCreate can't drive its installer (no
+        /// <see cref="HasUnattendedInstallPath"/>) and it isn't a live
+        /// (<see cref="IsDiskless"/>) boot. The gallery hides these behind
+        /// "Show manual-install ISOs"; it's the "manual install" case of
+        /// <see cref="DeploySemantics"/>.
+        /// </summary>
+        public bool RequiresManualInstall => FileType == "ISO" && !HasUnattendedInstallPath && !IsDiskless;
 
     }
 }

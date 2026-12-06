@@ -84,7 +84,7 @@ namespace VMCreate.Tests.GalleryTests
         public void HasUnattendedInstallPath_DefaultsToFalse()
         {
             // Loaders opt in explicitly; an unset flag must keep ISO items
-            // behind the GUI's "Show ISO installers" toggle.
+            // behind the GUI's "Show manual-install ISOs" toggle.
             Assert.IsFalse(new GalleryItem().HasUnattendedInstallPath);
         }
 

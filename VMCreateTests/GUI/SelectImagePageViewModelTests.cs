@@ -11,7 +11,7 @@ namespace VMCreate.Tests.GUI
     /// <see cref="SelectImagePageViewModel"/>: the default view shows
     /// pre-installed images, recommended items, and ISO installers that ship
     /// an unattended install path (Windows unattend.xml, Omarchy cidata);
-    /// manual-install ISOs stay hidden until "Show ISO installers" is ticked.
+    /// manual-install ISOs stay hidden until "Show manual-install ISOs" is ticked.
     /// The filter is intentionally not bypassed by text search — searching
     /// narrows the visible set, it never widens it.
     /// </summary>
@@ -35,6 +35,13 @@ namespace VMCreate.Tests.GUI
             Name = name,
             DiskUri = $"https://example.com/{name}.iso",
             HasUnattendedInstallPath = true,
+        };
+
+        private static GalleryItem LiveIso(string name) => new()
+        {
+            Name = name,
+            DiskUri = $"https://example.com/{name}.iso",
+            IsDiskless = true,
         };
 
         private static SelectImagePageViewModel CreateViewModel(params GalleryItem[] items)
@@ -100,25 +107,33 @@ namespace VMCreate.Tests.GUI
         }
 
         [TestMethod]
-        public void ShowIsoInstallers_RevealsManualIsoInstallers()
+        public void ShowManualInstallIsos_RevealsManualIsoInstallers()
         {
             var vm = CreateViewModel(ManualIso("Athena OS (Arch)"), UnattendedIso("Omarchy 4.0.4"));
 
-            vm.ShowIsoInstallers = true;
+            vm.ShowManualInstallIsos = true;
 
             CollectionAssert.AreEquivalent(
                 new[] { "Athena OS (Arch)", "Omarchy 4.0.4" }, VisibleNames(vm));
         }
 
         [TestMethod]
-        public void ShowIsoInstallers_ToggledBackOff_HidesManualIsoInstallersAgain()
+        public void ShowManualInstallIsos_ToggledBackOff_HidesManualIsoInstallersAgain()
         {
             var vm = CreateViewModel(ManualIso("Athena OS (Arch)"), UnattendedIso("Omarchy 4.0.4"));
 
-            vm.ShowIsoInstallers = true;
-            vm.ShowIsoInstallers = false;
+            vm.ShowManualInstallIsos = true;
+            vm.ShowManualInstallIsos = false;
 
             CollectionAssert.AreEquivalent(new[] { "Omarchy 4.0.4" }, VisibleNames(vm));
+        }
+
+        [TestMethod]
+        public void DefaultView_ShowsLiveIsos_TheyNeedNoManualInstall()
+        {
+            var vm = CreateViewModel(ManualIso("Athena OS (Arch)"), LiveIso("Fatdog64"));
+
+            CollectionAssert.AreEquivalent(new[] { "Fatdog64" }, VisibleNames(vm));
         }
 
         [TestMethod]

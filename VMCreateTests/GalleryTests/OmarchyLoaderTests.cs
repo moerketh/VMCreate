@@ -80,8 +80,10 @@ namespace VMCreate.Tests.GalleryTests
             Assert.AreEqual("4.0.4", item.Version);
 
             // Unattended via the cidata seed ISO, so it stays visible without
-            // the "Show ISO installers" toggle despite being ISO media.
+            // the "Show manual-install ISOs" toggle despite being ISO media,
+            // and the gallery labels it an unattended install.
             Assert.IsTrue(item.HasUnattendedInstallPath);
+            Assert.AreEqual("unattended install", item.DeploySemantics);
         }
 
         [TestMethod]
@@ -136,6 +138,7 @@ namespace VMCreate.Tests.GalleryTests
             var resolved = item.ResolveRelease("prerelease")!;
             Assert.AreEqual(pre.DiskUri, resolved.DiskUri);
             Assert.IsTrue(resolved.HasUnattendedInstallPath, "the cidata install path survives resolution");
+            Assert.AreEqual("unattended install", resolved.DeploySemantics);
             CollectionAssert.Contains(resolved.Tags, "omarchy", "the Omarchy-only steps still apply");
         }
 

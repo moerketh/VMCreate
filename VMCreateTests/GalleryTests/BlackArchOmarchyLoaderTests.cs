@@ -75,6 +75,7 @@ namespace VMCreate.Tests.GalleryTests
             Assert.AreEqual("false", item.SecureBoot);
             Assert.AreEqual("4.0.4", item.Version);
             Assert.IsTrue(item.HasUnattendedInstallPath);
+            Assert.AreEqual("unattended install", item.DeploySemantics);
 
             // Composed tags: "omarchy" gates sudo/SSH, "blackarch" gates BlackArchInstallStep.
             Assert.IsTrue(item.HasTag("omarchy"));
