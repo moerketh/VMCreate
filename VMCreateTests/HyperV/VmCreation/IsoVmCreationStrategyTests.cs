@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -443,7 +444,7 @@ namespace VMCreate.Tests.HyperV.VmCreation
             _item = CreateOmarchyItem();
             _plan = VmDeploymentPlan.FromSettings(new VmSettings { VMName = "TestVM", NewDriveSizeInGB = 0 });
 
-            var ex = await Assert.ThrowsExactlyAsync<ArgumentException>(ExecuteAsync);
+            var ex = await Assert.ThrowsExactlyAsync<ArgumentException>(() => ExecuteAsync());
             StringAssert.Contains(ex.Message, "below the Omarchy minimum");
 
             _bootManager.Verify(b => b.SetFirstBootToDvd(It.IsAny<VmDeploymentPlan>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -505,7 +506,50 @@ namespace VMCreate.Tests.HyperV.VmCreation
             _lifecycleManager.Verify(l => l.SaveAndResumeVMAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
-        private async Task<VmCreationContext> ExecuteAsync()
+        [TestMethod]
+        public async Task CreateVMAsync_Omarchy_ReportsEnhancedSessionCard_AfterPostBoot_BeforeSave()
+        {
+            // The save and resume takes seconds; without its own report the
+            // GUI kept the last post-boot card (Restore SSH) active for it.
+            _item = CreateOmarchyItem();
+            _vmConsole.SetupSequence(c => c.GetEnhancedSessionStateAsync(_plan.VmName, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((ushort?)6)
+                .ReturnsAsync((ushort?)2);
+            var events = new List<string>();
+            _postBootService.Setup(s => s.RunLinuxPostBootAsync(
+                    It.IsAny<IGuestShell>(), It.IsAny<VmDeploymentPlan>(), It.IsAny<GalleryItem>(),
+                    It.IsAny<VmCustomizations>(), It.IsAny<IProgress<CreateVMProgressInfo>>(), It.IsAny<CancellationToken>()))
+                .Callback(() => events.Add("post-boot"))
+                .Returns(Task.CompletedTask);
+            _lifecycleManager.Setup(l => l.SaveAndResumeVMAsync(_plan.VmName, It.IsAny<CancellationToken>()))
+                .Callback(() => events.Add("save"))
+                .Returns(Task.CompletedTask);
+            var progress = new SyncProgress(info =>
+            {
+                if (info.SubStep == VmDeploymentSubStep.ArmEnhancedSession)
+                    events.Add("card");
+            });
+
+            await ExecuteAsync(progress);
+
+            CollectionAssert.AreEqual(new[] { "post-boot", "card", "save" }, events);
+            Assert.IsTrue(IsoVmCreationStrategy.ArmsEnhancedSession(_item, _customizations));
+        }
+
+        [TestMethod]
+        public void ArmsEnhancedSession_OnlyOmarchyWithIntegrationServices()
+        {
+            var on = new VmCustomizations { EnableIntegrationServices = true };
+            Assert.IsTrue(IsoVmCreationStrategy.ArmsEnhancedSession(CreateOmarchyItem(), on));
+            Assert.IsFalse(IsoVmCreationStrategy.ArmsEnhancedSession(
+                CreateOmarchyItem(), new VmCustomizations { EnableIntegrationServices = false }));
+            Assert.IsFalse(IsoVmCreationStrategy.ArmsEnhancedSession(
+                new GalleryItem { Name = "Arch", LinuxDistro = LinuxDistro.Arch }, on),
+                "manual-install Arch ISOs never reach post-boot");
+            Assert.IsFalse(IsoVmCreationStrategy.ArmsEnhancedSession(null, on));
+        }
+
+        private async Task<VmCreationContext> ExecuteAsync(IProgress<CreateVMProgressInfo>? progress = null)
         {
             var context = new VmCreationContext(
                 _plan,
@@ -514,10 +558,16 @@ namespace VMCreate.Tests.HyperV.VmCreation
                 _item,
                 new MediaPreparationResult(_isoPath, 2),
                 CancellationToken.None,
-                new Progress<CreateVMProgressInfo>());
+                progress ?? new Progress<CreateVMProgressInfo>());
 
             await _strategy.CreateVMAsync(context);
             return context;
+        }
+
+        /// <summary>Reports inline, so events keep their order (Progress posts asynchronously).</summary>
+        private sealed class SyncProgress(Action<CreateVMProgressInfo> onReport) : IProgress<CreateVMProgressInfo>
+        {
+            public void Report(CreateVMProgressInfo value) => onReport(value);
         }
     }
 }

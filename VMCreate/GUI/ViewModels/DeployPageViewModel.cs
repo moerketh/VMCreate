@@ -57,6 +57,7 @@ namespace VMCreate
         public const string SubAddTempNic   = "Sub_AddTempNic";
         public const string SubWaitForSsh   = "Sub_WaitForSsh";
         public const string SubWaitForKvpHeartbeat = "Sub_WaitForKvpHeartbeat";
+        public const string SubArmEnhancedSession = "Sub_ArmEnhancedSession";
 
         // Windows-only post-boot sub-step IDs
         public const string SubStabilizeVm     = "Sub_StabilizeVm";
@@ -650,7 +651,11 @@ namespace VMCreate
 
                 bool inTail = planned[p].Order >= PostBootStepPlanner.SshRestoreOrder;
                 int searchStart = listStart;
-                int searchEnd = listEnd;
+                // The Enhanced Session card runs after every planned step,
+                // so a step card never goes below it.
+                int searchEnd = listEnd > listStart && Phases[listEnd - 1].Id == SubArmEnhancedSession
+                    ? listEnd - 1
+                    : listEnd;
                 if (kvpIndex >= 0)
                 {
                     if (inTail) searchStart = kvpIndex + 1;
@@ -706,7 +711,7 @@ namespace VMCreate
         /// the planned step list.
         /// </summary>
         private static bool IsInfrastructureCard(string id)
-            => id is SubAddTempNic or SubWaitForSsh or SubWaitForKvpHeartbeat
+            => id is SubAddTempNic or SubWaitForSsh or SubWaitForKvpHeartbeat or SubArmEnhancedSession
                or SubInstallHyperV or SubInstallXrdp or SubSshSetup or SubReboot
                or SubInstallGrub or PhaseCloneDisk;
 
@@ -918,6 +923,14 @@ namespace VMCreate
             // The SSH-restore tail (Order >= 900).
             foreach (var step in planned.Where(s => s.Order >= PostBootStepPlanner.SshRestoreOrder))
                 Phases.Insert(index++, BuildCardForStep(step));
+
+            // The Omarchy ISO flow saves and resumes the VM after the steps,
+            // so Hyper-V offers Enhanced Session.
+            if (flow == PostBootFlow.Direct && IsoVmCreationStrategy.ArmsEnhancedSession(SelectedItem, c))
+            {
+                Phases.Insert(index++, NewPostBootSubStep(SubArmEnhancedSession, "Enable Enhanced Session",
+                    "Saving and resuming the VM so Hyper-V detects its RDP server", SymbolRegular.Desktop24));
+            }
 
             // Visible completion-info cards declared by enabled optional steps.
             index = InsertCompletionInfoCardsAt(index, c);

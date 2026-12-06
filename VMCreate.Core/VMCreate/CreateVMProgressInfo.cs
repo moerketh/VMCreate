@@ -36,7 +36,14 @@
         EnableNestedVirt,
         AddTempNic,
         WaitForSsh,
-        WaitForKvpHeartbeat
+        WaitForKvpHeartbeat,
+
+        /// <summary>
+        /// Saving and resuming the VM so Hyper-V notices the guest's RDP
+        /// server and offers Enhanced Session (the Omarchy ISO flow, after
+        /// its post-boot steps).
+        /// </summary>
+        ArmEnhancedSession
     }
 
     /// <summary>

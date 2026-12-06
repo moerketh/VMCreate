@@ -348,6 +348,7 @@ namespace VMCreate
                 VmDeploymentSubStep.AddTempNic => DeployPageViewModel.SubAddTempNic,
                 VmDeploymentSubStep.WaitForSsh => DeployPageViewModel.SubWaitForSsh,
                 VmDeploymentSubStep.WaitForKvpHeartbeat => DeployPageViewModel.SubWaitForKvpHeartbeat,
+                VmDeploymentSubStep.ArmEnhancedSession => DeployPageViewModel.SubArmEnhancedSession,
                 _ => null
             };
         }

@@ -19,6 +19,17 @@ namespace VMCreate.HyperV.VmCreation
     /// </summary>
     public class IsoVmCreationStrategy : IVmCreationStrategy
     {
+        /// <summary>
+        /// Whether a deployment of <paramref name="item"/> ends with
+        /// <see cref="VmDeploymentSubStep.ArmEnhancedSession"/>: the unattended
+        /// Omarchy install with integration services on. The GUI builds the
+        /// card from this, so the card and the work can't diverge.
+        /// </summary>
+        public static bool ArmsEnhancedSession(GalleryItem? item, VmCustomizations? customizations)
+            => item != null && !item.IsWindows
+               && item.HasTag(EnablePasswordlessSudoStep.OmarchyTag)
+               && customizations?.EnableIntegrationServices == true;
+
         private readonly IVmLifecycleManager _lifecycleManager;
         private readonly IVmDiskManager _diskManager;
         private readonly IVmBootManager _bootManager;
@@ -319,8 +330,14 @@ namespace VMCreate.HyperV.VmCreation
                 await _postBootService.RunLinuxPostBootAsync(
                     shell, ctx.Plan, ctx.GalleryItem, ctx.Customizations, ctx.Progress, ctx.CancellationToken);
 
-                if (ctx.Customizations.EnableIntegrationServices)
+                if (ArmsEnhancedSession(ctx.GalleryItem, ctx.Customizations))
+                {
+                    // Its own card: the save and resume takes seconds, and
+                    // without a report the Restore SSH card stays active.
+                    ctx.Progress.Report(CreateVMProgressInfo.ForPhase(
+                        VmDeploymentPhase.PostBoot, VmDeploymentSubStep.ArmEnhancedSession));
                     await ArmEnhancedSessionAsync(ctx.Plan.VmName, ctx.CancellationToken);
+                }
             }
             finally
             {

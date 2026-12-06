@@ -32,6 +32,106 @@ namespace VMCreate.Tests.GUI
             LinuxDistro = LinuxDistro.Kali,
         };
 
+        private static GalleryItem OmarchyIso() => new()
+        {
+            Name = "Omarchy",
+            DiskUri = "http://example.com/omarchy-4.6.0.iso",
+            LinuxDistro = LinuxDistro.Arch,
+            InitialUsername = "omarchy",
+            Tags = new List<string> { "omarchy" },
+        };
+
+        private static List<string> PostBootCardIds(DeployPageViewModel vm) => vm.Phases
+            .SkipWhile(p => p.Id != DeployPageViewModel.PhasePostBoot)
+            .Skip(1)
+            .TakeWhile(p => p.IndentLevel > 0)
+            .Select(p => p.Id)
+            .ToList();
+
+        [TestMethod]
+        public void Omarchy_EnhancedSessionCard_FollowsRestoreSsh()
+        {
+            // The strategy saves and resumes the VM after the post-boot steps.
+            // That takes seconds and used to run under the Restore SSH card.
+            var wizard = NewWizard(OmarchyIso(), new VmCustomizations { EnableIntegrationServices = true });
+            var vm = new DeployPageViewModel(wizard, NullLogger.Instance, configurableSteps: null, Planner);
+
+            vm.InsertPostBootPhase();
+            var cards = PostBootCardIds(vm);
+
+            Assert.AreEqual(DeployPageViewModel.SubArmEnhancedSession, cards[^1],
+                "the Enhanced Session card comes last");
+            var tail = Planner.GetPlannedSteps(StepPlatform.Linux, wizard.SelectedItem, wizard.Customizations)
+                .Where(s => s.Order >= PostBootStepPlanner.SshRestoreOrder)
+                .Select(PostBootStepPlanner.CardId)
+                .ToList();
+            Assert.IsTrue(tail.Count > 0, "the Omarchy plan has an SSH-restore tail");
+            Assert.AreEqual(tail[^1], cards[^2], "directly after the last SSH-restore step");
+        }
+
+        [TestMethod]
+        public void Omarchy_EnhancedSessionCard_StaysLastAfterReconcile()
+        {
+            var wizard = NewWizard(OmarchyIso(), new VmCustomizations
+            {
+                EnableIntegrationServices = true,
+                RdpBackend = RdpBackend.Auto,
+            });
+            var vm = new DeployPageViewModel(wizard, NullLogger.Instance, configurableSteps: null, Planner);
+            vm.InsertPostBootPhase();
+
+            // A mid-run re-plan inserts the newly applicable step cards; none
+            // may land below the Enhanced Session card.
+            wizard.Customizations.RdpBackend = RdpBackend.Wayrdp;
+            vm.ReconcilePostBootSteps();
+
+            var cards = PostBootCardIds(vm);
+            Assert.AreEqual(DeployPageViewModel.SubArmEnhancedSession, cards[^1]);
+            Assert.AreEqual(1, cards.Count(id => id == DeployPageViewModel.SubArmEnhancedSession));
+        }
+
+        [TestMethod]
+        public void Omarchy_ArmReport_CompletesRestoreSsh_ActivatesEnhancedSessionCard()
+        {
+            var customizations = new VmCustomizations { EnableIntegrationServices = true };
+            var wizard = NewWizard(OmarchyIso(), customizations);
+            var vm = new DeployPageViewModel(wizard, NullLogger.Instance, configurableSteps: null, Planner);
+            var presenter = new DeploymentProgressPresenter(
+                new DeploymentProgressViewModelAdapter(vm),
+                new SynchronousDispatcher(),
+                wizard.SelectedItem!,
+                customizations,
+                Steps.ToDictionary(s => s.Name, s => s, StringComparer.OrdinalIgnoreCase),
+                NullLogger.Instance);
+
+            presenter.Present(CreateVMProgressInfo.ForPhase(VmDeploymentPhase.PostBoot, VmDeploymentSubStep.WaitForSsh));
+            var lastStep = Planner.GetPlannedSteps(StepPlatform.Linux, wizard.SelectedItem, customizations)[^1];
+            presenter.Present(new CreateVMProgressInfo { Phase = VmDeploymentPhase.PostBoot, StepName = lastStep.Name });
+            Assert.AreEqual(PostBootStepPlanner.CardId(lastStep), presenter.ActiveSubStepId);
+
+            presenter.Present(CreateVMProgressInfo.ForPhase(VmDeploymentPhase.PostBoot, VmDeploymentSubStep.ArmEnhancedSession));
+
+            Assert.AreEqual(DeployPageViewModel.SubArmEnhancedSession, presenter.ActiveSubStepId);
+            Assert.AreEqual(DeploymentPhaseStatus.Active, vm.FindPhase(DeployPageViewModel.SubArmEnhancedSession)!.Status);
+            Assert.AreEqual(DeploymentPhaseStatus.Completed, vm.FindPhase(PostBootStepPlanner.CardId(lastStep))!.Status,
+                "the last post-boot step's card no longer stays active during the save and resume");
+        }
+
+        [TestMethod]
+        public void EnhancedSessionCard_OnlyWhenTheStrategyArms()
+        {
+            var off = NewWizard(OmarchyIso(), new VmCustomizations { EnableIntegrationServices = false });
+            var vmOff = new DeployPageViewModel(off, NullLogger.Instance, configurableSteps: null, Planner);
+            vmOff.InsertPostBootPhase();
+            Assert.IsFalse(PostBootCardIds(vmOff).Contains(DeployPageViewModel.SubArmEnhancedSession),
+                "integration services off: no save and resume");
+
+            var kali = NewWizard(KaliDisk(), new VmCustomizations { EnableIntegrationServices = true });
+            var vmKali = new DeployPageViewModel(kali, NullLogger.Instance, configurableSteps: null, Planner);
+            Assert.IsFalse(PostBootCardIds(vmKali).Contains(DeployPageViewModel.SubArmEnhancedSession),
+                "disk-image deployments do not arm Enhanced Session");
+        }
+
         [TestMethod]
         public void CardOrder_MatchesPlannerOrder_XrdpWithTimezoneVpn()
         {
