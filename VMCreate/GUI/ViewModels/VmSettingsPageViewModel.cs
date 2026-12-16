@@ -131,6 +131,11 @@ namespace VMCreate
             ? $"{_memoryMB / 1024.0:0.#} GB"
             : $"{_memoryMB} MB";
 
+        /// <summary>Human-readable label for the slider's left minimum tick.</summary>
+        public string MinimumMemoryDisplay => MinimumMemoryMB >= 1024
+            ? $"{MinimumMemoryMB / 1024.0:0.#} GB"
+            : $"{MinimumMemoryMB} MB";
+
         public int CpuCount
         {
             get => _cpuCount;
@@ -148,6 +153,9 @@ namespace VMCreate
         public string CpuDisplay => _cpuCount == 1 ? "1 core" : $"{_cpuCount} cores";
 
         // ── Host-aware slider limits ────────────────────────────────────────
+
+        /// <summary>Lower bound of the memory slider: the selected gallery item's declared minimum, or 512 MB.</summary>
+        public int MinimumMemoryMB => _wizardData.SelectedItem?.MinimumMemoryInMB ?? 512;
 
         /// <summary>Upper bound of the memory slider: ~75% of host RAM (hard-capped at 64 GB),
         /// or the previous fixed maximum when host memory cannot be detected.</summary>
@@ -185,7 +193,7 @@ namespace VMCreate
             ? $"{MaxMemoryMB / 1024.0:0.#} GB"
             : $"{MaxMemoryMB} MB";
 
-        private int ClampMemory(int mb) => Math.Clamp(mb, 512, MaxMemoryMB);
+        private int ClampMemory(int mb) => Math.Clamp(mb, MinimumMemoryMB, MaxMemoryMB);
 
         public bool VirtualizationEnabled
         {
@@ -334,9 +342,12 @@ namespace VMCreate
             }
 
             // Sliders enforce range, but guard against out-of-host-range values
-            if (_memoryMB < 512)
+            if (_memoryMB < MinimumMemoryMB)
             {
-                ValidationError = "Memory must be at least 512 MB!";
+                string label = MinimumMemoryMB >= 1024
+                    ? $"{MinimumMemoryMB / 1024.0:0.#} GB"
+                    : $"{MinimumMemoryMB} MB";
+                ValidationError = $"{_wizardData.SelectedItem?.Name ?? "This image"} requires at least {label} of memory.";
                 return;
             }
 

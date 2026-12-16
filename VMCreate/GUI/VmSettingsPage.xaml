@@ -156,12 +156,12 @@
                                    Foreground="{DynamicResource AccentTextBrush}" FontWeight="SemiBold"
                                    HorizontalAlignment="Right"/>
                         <Slider Grid.Row="1" Grid.ColumnSpan="2"
-                                Value="{Binding MemoryMB}" Minimum="512" Maximum="{Binding MaxMemoryMB, Mode=OneWay}"
+                                Value="{Binding MemoryMB}" Minimum="{Binding MinimumMemoryMB, Mode=OneWay}" Maximum="{Binding MaxMemoryMB, Mode=OneWay}"
                                 TickFrequency="512" IsSnapToTickEnabled="True"
                                 SmallChange="512" LargeChange="2048" Margin="0,4,0,0"
                                 ToolTip="Allocate memory for the VM (maximum is capped by host RAM)"
                                 AutomationProperties.Name="Memory in megabytes"/>
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="512 MB" FontSize="11"
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding MinimumMemoryDisplay, Mode=OneWay}" FontSize="11"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                    VerticalAlignment="Bottom" Margin="0,0,0,-16"/>
                         <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding MaxMemoryDisplay, Mode=OneWay}" FontSize="11"

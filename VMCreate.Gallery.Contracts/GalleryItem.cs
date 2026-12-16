@@ -214,7 +214,15 @@ namespace VMCreate
         public List<string> Tags { get; set; } = new();
 
         /// <summary>
-        /// Downloadable releases offered for this item (e.g. Kali stable +
+        /// Minimum RAM in MB required to deploy this gallery item reliably.
+        /// When set, front ends (CLI and GUI wizard) raise the requested memory
+        /// to at least this value before creating the VM. Null means the image
+        /// has no special memory requirement and the user's preference/default
+        /// is honored.
+        /// </summary>
+        public int? MinimumMemoryInMB { get; set; }
+
+        /// <summary>Downloadable releases offered for this item (e.g. Kali stable +
         /// weekly), populated by gallery loaders. Null or empty for
         /// single-release images. The item's own fields always describe the
         /// <c>IsDefault</c> variant; resolve a non-default release via

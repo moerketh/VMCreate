@@ -103,6 +103,10 @@ namespace VMCreate.Gallery
                 LastUpdated  = lastUpdated.ToString("o"),
                 Category     = "Security",
                 LinuxDistro  = LinuxDistro.Rocky,
+                // Single-node Elastic Stack (Elasticsearch + Kibana + Fleet
+                // server) needs at least 8 GB RAM to avoid memory pressure
+                // that makes the VM unresponsive to SSH after services start.
+                MinimumMemoryInMB = 8192,
                 // xz-compressed fixed VHD: extraction peels the .xz wrapper and
                 // the inner .vhd is converted to VHDX. The override pins the
                 // outer archive type pre-download regardless of alias drift.

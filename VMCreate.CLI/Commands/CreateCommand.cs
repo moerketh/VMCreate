@@ -383,6 +383,17 @@ namespace VMCreate.CLI.Commands
                 ?? names.FirstOrDefault(n => OptionSlug(n) == OptionSlug(key));
         }
 
+        /// <summary>
+        /// Returns the effective memory allocation for a deployment, honoring a
+        /// gallery item's minimum memory requirement if one is declared. Front
+        /// ends call this so the CLI/GUI raise the allocation before the VM is
+        /// created instead of failing later with an out-of-memory SSH timeout.
+        /// </summary>
+        internal static int ComputeEffectiveMemory(GalleryItem item, int requestedMemory)
+            => item.MinimumMemoryInMB is int minMemory && requestedMemory < minMemory
+                ? minMemory
+                : requestedMemory;
+
         private static RdpBackend ResolveRdpBackend(string? rdpBackend, bool noXrdp, bool jsonMode, out bool valid)
         {
             valid = true;
@@ -678,6 +689,23 @@ namespace VMCreate.CLI.Commands
                 }
             }
 
+            // ── Enforce per-gallery-item minimum memory before VM creation ──
+            int effectiveMemory = ComputeEffectiveMemory(galleryItem, args.MemoryMb);
+            if (effectiveMemory > args.MemoryMb)
+            {
+                string warning = $"{galleryItem.Name} requires at least {galleryItem.MinimumMemoryInMB} MB RAM; " +
+                                 $"using {effectiveMemory} MB instead of the requested {args.MemoryMb} MB.";
+                if (!args.Quiet)
+                {
+                    if (jsonMode)
+                        Console.Error.WriteLine(System.Text.Json.JsonSerializer.Serialize(
+                            new { phase = "warning", message = warning },
+                            new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
+                    else
+                        AnsiConsole.MarkupLine($"[yellow]Warning:[/] {Markup.Escape(warning)}");
+                }
+            }
+
             // ── Build VmSettings ─────────────────────────────────────────────
             // The VM name becomes a host path component (per-VM disk directory,
             // .vhdx/.iso filenames) and defaults to the gallery-item name,
@@ -696,7 +724,7 @@ namespace VMCreate.CLI.Commands
             var vmSettings = new VmSettings
             {
                 VMName = effectiveName,
-                MemoryInMB = args.MemoryMb,
+                MemoryInMB = ComputeEffectiveMemory(galleryItem, args.MemoryMb),
                 CPUCount = args.CpuCount,
                 VirtualizationEnabled = !args.NoNestedVirt,
                 AutoDetectDiskSize = !args.NoAutoDetectDisk && args.DiskSizeGb == 0,

@@ -55,6 +55,7 @@ namespace VMCreate.Tests.GalleryTests
             Assert.IsTrue(item.HasTag("elastic-siem"));
             Assert.AreEqual(LinuxDistro.Rocky, item.LinuxDistro);
             Assert.AreEqual("Security", item.Category);
+            Assert.AreEqual(8192, item.MinimumMemoryInMB, "Elastic SIEM needs at least 8 GB RAM for a single-node stack");
         }
 
         [TestMethod]
