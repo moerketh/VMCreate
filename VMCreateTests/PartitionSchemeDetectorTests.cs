@@ -103,6 +103,26 @@ namespace VMCreate.Tests
             Assert.AreEqual("GPT", result);
         }
 
+        [TestMethod]
+        public async Task Detect_UbuntuCloudLayout_EspAfterEmptyEntries_ReturnsGpt()
+        {
+            // Canonical's cloud and Hyper-V desktop images (and the GNS3 VM,
+            // built from them) use entries 1, 14 and 15: root, BIOS boot, ESP,
+            // with 2-13 empty. Stopping at the first empty entry missed the
+            // ESP and deployed these UEFI images as Generation 1.
+            var guids = new byte[15][];
+            for (int i = 0; i < guids.Length; i++)
+                guids[i] = new byte[16];
+            guids[0] = LinuxFsGuid;
+            guids[13] = BiosBootGuid;
+            guids[14] = EspGuid;
+            string path = BuildDisk(protectiveMbr: true, gptHeader: true, partitionGuids: guids);
+
+            string result = await _detector.DetectPartitionSchemeAsync(path);
+
+            Assert.AreEqual("GPT", result);
+        }
+
         // ══════════════════════════════════════════════════════════════════
         //  GPT header validation
         // ══════════════════════════════════════════════════════════════════
@@ -434,8 +454,10 @@ namespace VMCreate.Tests
             // ── First valid GPT at scanStart (BiosBootOnly → GPT_BIOS) ──
             WriteGptDisk(disk, scanStart, new[] { BiosBootGuid, LinuxFsGuid });
 
-            // ── Second valid GPT at scanStart + 8192 (with ESP → GPT) ── but won't be reached
-            WriteGptDisk(disk, scanStart + 8192, new[] { EspGuid, LinuxFsGuid });
+            // ── Second valid GPT at scanStart + 32 KB (with ESP → GPT) ── but won't be reached.
+            // It sits past the first disk's 128 × 128-byte entry array, which the
+            // scan reads in full (empty entries are skipped, not a terminator).
+            WriteGptDisk(disk, scanStart + 0x8000, new[] { EspGuid, LinuxFsGuid });
 
             await File.WriteAllBytesAsync(path, disk);
 

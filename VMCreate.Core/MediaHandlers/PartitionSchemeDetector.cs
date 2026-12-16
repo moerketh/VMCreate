@@ -206,7 +206,9 @@ namespace VMCreate
                     {
                         if (entries[entryBase + b] != 0) { isEmpty = false; break; }
                     }
-                    if (isEmpty) break;
+                    // Unused slots can sit between used ones: Ubuntu's cloud
+                    // layout uses entries 1, 14 and 15 (root, BIOS boot, ESP).
+                    if (isEmpty) continue;
 
                     // Compare type GUID with ESP GUID
                     bool isEsp = true;
