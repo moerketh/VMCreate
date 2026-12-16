@@ -3,6 +3,7 @@ using System;
 using System.Linq;
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
+using Microsoft.PowerShell;
 
 namespace VMCreate.HyperV
 {
@@ -24,8 +25,21 @@ namespace VMCreate.HyperV
     ///
     /// The shape mirrors <see cref="PowerShellExecutor"/>'s
     /// CreateRunspace (fresh runspace per call, ISS with Core + explicit
-    /// Hyper-V / NetTCPIP imports), for code paths that build a runspace
+    /// Hyper-V / CimCmdlets imports), for code paths that build a runspace
     /// per call instead of resolving the process-wide executor.
+    ///
+    /// Execution policy: the hosted SDK does not read the LocalMachine
+    /// policy Windows PowerShell stores in the registry (PowerShell 7 reads
+    /// it from a powershell.config.json beside the host exe, which we do
+    /// not ship). With no CurrentUser config either, the effective policy
+    /// falls to the Windows-client default, Restricted, and any script
+    /// module or unsigned .ps1xml in an imported module fails the runspace
+    /// open (observed on a managed laptop: NetTCPIP's NetIPConfiguration.psm1
+    /// aborted a finished deployment). Every host ISS therefore pins
+    /// <see cref="SessionExecutionPolicy"/> at Process scope, the same
+    /// default pwsh.exe ships; Group Policy (MachinePolicy/UserPolicy)
+    /// still wins over it, and <see cref="OpenRunspace"/> turns that case
+    /// into a readable error.
     ///
     /// Guest-side scripts (executed inside the guest by PowerShell Direct
     /// or SSH) are NOT affected: they run in the guest's own PowerShell.
@@ -33,17 +47,32 @@ namespace VMCreate.HyperV
     internal static class HostPowerShell
     {
         /// <summary>
-        /// Builds the shared InitialSessionState for host-side PowerShell
-        /// work: CreateDefault2 (only Microsoft.PowerShell.Core built-ins)
-        /// plus explicit Hyper-V and NetTCPIP module imports. Hyper-V is the
-        /// main tooling; NetTCPIP provides Get-NetNeighbor for the SSH IP-
-        /// discovery fallback path (SshTransport.DiscoverVmIpAsync) when the
-        /// guest does not run hv_kvp_daemon yet.
+        /// Process-scope execution policy for every host-side runspace.
         /// </summary>
-        private static InitialSessionState CreateSessionState()
+        internal const ExecutionPolicy SessionExecutionPolicy = ExecutionPolicy.RemoteSigned;
+
+        /// <summary>
+        /// Modules imported into the per-call host runspace. Hyper-V is the
+        /// main tooling; CimCmdlets provides Get-CimInstance for the SSH IP-
+        /// discovery fallback (MSFT_NetNeighbor, see
+        /// SshTransport.DiscoverVmIpAsync). Both are binary modules. NetTCPIP
+        /// (Get-NetNeighbor) is deliberately absent: it loads a script module
+        /// (NetIPConfiguration.psm1) that execution policy can block.
+        /// </summary>
+        internal static readonly string[] RunspaceModules = { "Hyper-V", "CimCmdlets" };
+
+        /// <summary>
+        /// Builds a host-side InitialSessionState: CreateDefault2 (only
+        /// Microsoft.PowerShell.Core built-ins), the pinned
+        /// <see cref="SessionExecutionPolicy"/>, and explicit imports of
+        /// <paramref name="modules"/>. Shared by every host-side executor so
+        /// none of them can drift back to the machine's ambient policy.
+        /// </summary>
+        internal static InitialSessionState CreateSessionState(params string[] modules)
         {
             var iss = InitialSessionState.CreateDefault2();
-            iss.ImportPSModule(new[] { "Hyper-V", "NetTCPIP" });
+            iss.ExecutionPolicy = SessionExecutionPolicy;
+            iss.ImportPSModule(modules);
             return iss;
         }
 
@@ -53,11 +82,55 @@ namespace VMCreate.HyperV
         /// dispose it (dispose an assigned <c>PowerShell</c> instance first,
         /// then the runspace — same order as the executor).
         /// </summary>
-        internal static Runspace CreateRunspace()
+        internal static Runspace CreateRunspace() => OpenRunspace(CreateSessionState(RunspaceModules));
+
+        /// <summary>
+        /// Creates and opens a runspace on <paramref name="iss"/>. When the
+        /// open fails because execution policy blocked a module file, the
+        /// raw PSSecurityException is rethrown as an
+        /// <see cref="InvalidOperationException"/> that says so and points at
+        /// Group Policy, the only scope that can still override
+        /// <see cref="SessionExecutionPolicy"/>.
+        /// </summary>
+        internal static Runspace OpenRunspace(InitialSessionState iss)
         {
-            var runspace = RunspaceFactory.CreateRunspace(CreateSessionState());
-            runspace.Open();
-            return runspace;
+            var runspace = RunspaceFactory.CreateRunspace(iss);
+            try
+            {
+                runspace.Open();
+                return runspace;
+            }
+            catch (Exception ex) when (FindSecurityException(ex) is { } security)
+            {
+                runspace.Dispose();
+                throw new InvalidOperationException(DescribePolicyBlock(security), ex);
+            }
+            catch
+            {
+                runspace.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// The user-facing message for a runspace blocked by execution policy.
+        /// </summary>
+        internal static string DescribePolicyBlock(PSSecurityException security) =>
+            "Host PowerShell could not load a module because an execution policy blocks it. " +
+            $"VMCreate runs its own PowerShell sessions as {SessionExecutionPolicy}, so a stricter " +
+            "policy is most likely enforced by Group Policy (check 'Get-ExecutionPolicy -List' " +
+            $"for MachinePolicy/UserPolicy). Details: {security.Message}";
+
+        /// <summary>
+        /// Walks the inner-exception chain for a <see cref="PSSecurityException"/>
+        /// (runspace open wraps it in CmdletInvocationException / RuntimeException).
+        /// </summary>
+        internal static PSSecurityException? FindSecurityException(Exception? ex)
+        {
+            for (var e = ex; e is not null; e = e.InnerException)
+                if (e is PSSecurityException security)
+                    return security;
+            return null;
         }
 
         /// <summary>

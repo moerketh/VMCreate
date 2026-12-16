@@ -49,14 +49,14 @@ namespace VMCreate.HyperV.Unattend
             // cmdlets are Storage-module cmdlets that resolve through module
             // auto-loading, which still works under CreateDefault2 (verified:
             // auto-loaded Get-Partition from a fresh CreateDefault2 runspace).
-            _initialSessionState = InitialSessionState.CreateDefault2();
-            _initialSessionState.ImportPSModule(new[] { "Hyper-V" });
+            // Storage is a CDXML module with .ps1xml files, so the pinned
+            // execution policy matters here too (see HostPowerShell).
+            _initialSessionState = HostPowerShell.CreateSessionState("Hyper-V");
         }
 
         public PowerShellResult RunCommand(string command, params (string Name, object Value)[] parameters)
         {
-            var runspace = RunspaceFactory.CreateRunspace(_initialSessionState);
-            runspace.Open();
+            var runspace = HostPowerShell.OpenRunspace(_initialSessionState);
             try
             {
                 using var ps = PowerShell.Create();
@@ -85,8 +85,7 @@ namespace VMCreate.HyperV.Unattend
 
         public PowerShellResult RunScript(string script)
         {
-            var runspace = RunspaceFactory.CreateRunspace(_initialSessionState);
-            runspace.Open();
+            var runspace = HostPowerShell.OpenRunspace(_initialSessionState);
             try
             {
                 using var ps = PowerShell.Create();
@@ -111,8 +110,7 @@ namespace VMCreate.HyperV.Unattend
 
         public PowerShellResult RunApplication(string application, params string[] arguments)
         {
-            var runspace = RunspaceFactory.CreateRunspace(_initialSessionState);
-            runspace.Open();
+            var runspace = HostPowerShell.OpenRunspace(_initialSessionState);
             try
             {
                 using var ps = PowerShell.Create();

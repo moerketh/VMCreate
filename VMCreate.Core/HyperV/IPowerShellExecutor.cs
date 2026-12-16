@@ -74,8 +74,9 @@ namespace VMCreate.HyperV
             // Hyper-V module import below, and the managers call only
             // Hyper-V cmdlets plus reg.exe (Unattend executor below), all
             // of which resolve fine without the full default set.
-            _initialSessionState = InitialSessionState.CreateDefault2();
-            _initialSessionState.ImportPSModule(new[] { "Hyper-V" });
+            // HostPowerShell.CreateSessionState also pins the execution
+            // policy (see HostPowerShell for why the ambient one can't be used).
+            _initialSessionState = HostPowerShell.CreateSessionState("Hyper-V");
             LogStartup("powershell-session-state-built", sw);
         }
 
@@ -134,9 +135,7 @@ namespace VMCreate.HyperV
             // it replaces); all existing callers are sequential anyway.
             lock (_runspaceGate)
             {
-                var runspace = RunspaceFactory.CreateRunspace(_initialSessionState);
-                runspace.Open();
-                return runspace;
+                return HostPowerShell.OpenRunspace(_initialSessionState);
             }
         }
 
@@ -151,6 +150,7 @@ namespace VMCreate.HyperV
                 // real commands later behave exactly as without warmup.
                 using var runspace = CreateRunspace();
                 LogStartup("powershell-runspace-warmed", sw);
+                LogEffectiveExecutionPolicy(runspace);
             }
             catch (Exception ex)
             {
@@ -158,6 +158,30 @@ namespace VMCreate.HyperV
                 // open) — a failed warmup must not break a later deploy.
                 Serilog.Log.Information("Startup: {ElapsedMs} ms — powershell-warmup-skipped (PowerShell hosting): {Reason}",
                     sw.ElapsedMilliseconds, ex.GetType().Name);
+            }
+        }
+
+        /// <summary>
+        /// Logs the execution policy per scope as this hosted runspace sees
+        /// it, once per process. That view differs from a console's (the
+        /// hosted SDK ignores Windows PowerShell's registry LocalMachine
+        /// value), so a policy-related failure can be diagnosed from the log
+        /// alone. Best effort: never throws.
+        /// </summary>
+        private static void LogEffectiveExecutionPolicy(Runspace runspace)
+        {
+            try
+            {
+                using var ps = PowerShell.Create();
+                ps.Runspace = runspace;
+                ps.AddCommand("Get-ExecutionPolicy").AddParameter("List");
+                var scopes = ps.Invoke()
+                    .Select(o => $"{o.Properties["Scope"]?.Value}={o.Properties["ExecutionPolicy"]?.Value}");
+                Serilog.Log.Information("Host PowerShell execution policy: {Scopes}", string.Join(", ", scopes));
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Debug(ex, "Could not read the host PowerShell execution policy");
             }
         }
 

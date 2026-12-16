@@ -542,29 +542,46 @@ namespace VMCreate
             if (vmMacs.Count == 0)
                 return kvpIp;
 
-            using var ps2 = PowerShell.Create();
-            ps2.Runspace = runspace;
-            // IPv4 rows only; filtering and State normalization run in C#
-            // below (the trimmed runspace ships the bare cmdlet call only,
-            // same contract as the adapter query). MSFT_NetNeighbor exposes
-            // State as a byte on the raw CIM instance, and this hosted
-            // CreateDefault2 runspace returns the CimInstance unadapted —
-            // Properties["State"].Value is a System.Byte ("6"), not the enum
-            // name ("Permanent") an interactive console prints. Mapping the
-            // byte here is what makes the fallback match at all.
-            ps2.AddScript("Get-NetNeighbor -AddressFamily IPv4 -ErrorAction SilentlyContinue");
+            // The neighbor table is a fallback: if it cannot be read, keep
+            // whatever KVP gave us (null makes the caller poll again) rather
+            // than failing the deployment.
+            try
+            {
+                using var ps2 = PowerShell.Create();
+                ps2.Runspace = runspace;
+                ps2.AddScript(NeighborQueryScript);
 
-            var neighbors = await Task.Run(() => ps2.Invoke(), ct);
-            var rows = neighbors
-                .Where(n => n is not null)
-                .Select(n => ReadNeighborRow(n))
-                .ToList();
+                var neighbors = await Task.Run(() => ps2.Invoke(), ct);
+                var rows = neighbors
+                    .Where(n => n is not null)
+                    .Select(n => ReadNeighborRow(n))
+                    .ToList();
 
-            return PickGuestIp(kvpIp, PickNeighborMacMatch(vmMacs, rows));
+                return PickGuestIp(kvpIp, PickNeighborMacMatch(vmMacs, rows));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Serilog.Log.Warning(ex, "Host neighbor-table lookup failed for {VmName}; using the KVP address ({KvpIp})",
+                    vmName, kvpIp ?? "none");
+                return kvpIp;
+            }
         }
 
         /// <summary>
-        /// Reads one Get-NetNeighbor row into the (Ip, Mac, State) tuple
+        /// IPv4 rows of the host neighbor table, queried straight from CIM.
+        /// This is the class Get-NetNeighbor wraps, minus the NetTCPIP
+        /// module, which loads a script module (NetIPConfiguration.psm1)
+        /// that execution policy can block on managed machines. Filtering
+        /// and State normalization run in C# below. The hosted runspace
+        /// returns the CimInstance unadapted: Properties["State"].Value is
+        /// a System.Byte ("6"), not the enum name ("Permanent") an
+        /// interactive console prints; same as Get-NetNeighbor in this host.
+        /// </summary>
+        internal const string NeighborQueryScript =
+            "Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetNeighbor -Filter 'AddressFamily=2' -ErrorAction SilentlyContinue";
+
+        /// <summary>
+        /// Reads one MSFT_NetNeighbor row into the (Ip, Mac, State) tuple
         /// <see cref="PickNeighborMacMatch"/> consumes. Extracted and internal
         /// so tests can pin the cross-runtime contract: a full console session
         /// adapts the CIM object (State reads "Permanent"), the app's hosted
