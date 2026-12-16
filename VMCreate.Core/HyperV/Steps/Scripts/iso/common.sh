@@ -609,8 +609,12 @@ create_automation_user() {
         chmod 700 /home/vmcreate/.ssh
         chmod 600 /home/vmcreate/.ssh/authorized_keys
 
-        # Ensure pubkey auth is enabled
-        sed -i "s/^#\?PubkeyAuthentication .*/PubkeyAuthentication yes/" /etc/ssh/sshd_config
+        # Ensure pubkey auth is enabled. Without openssh-server there is no
+        # sshd_config; install_hyperv_packages already warned about that, and
+        # a failed sed here must not mark the user setup as failed.
+        if [ -f /etc/ssh/sshd_config ]; then
+            sed -i "s/^#\?PubkeyAuthentication .*/PubkeyAuthentication yes/" /etc/ssh/sshd_config
+        fi
     ' || echo "WARNING: Automation user setup failed (non-fatal)" | tee -a /tmp/error.log
 }
 
@@ -949,7 +953,35 @@ install_hyperv_packages() {
             else
                 echo "WARNING: Could not install Hyper-V integration packages"
             fi
-            apt-get install -y -qq openssh-server 2>&1
+            # Post-boot automation needs sshd, and some images (Parrot Home)
+            # ship without it. The Parrot redirector (deb.parrot.sh, via
+            # director.parrot.sh) sends about 1 in 8 downloads to a mirror that
+            # may be down, and retries in the chroot kept failing on it. On
+            # failure, install once more from the Parrot direct mirror, with a
+            # temporary source list and index folder: the apt configuration
+            # and lists of the guest are left as they were.
+            if ! apt-get install -y -qq openssh-server 2>&1; then
+                _parts=$(grep -l "deb.parrot.sh" /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null)
+                if [ -n "$_parts" ]; then
+                    echo "openssh-server install failed; retrying from Parrot'\''s direct mirror"
+                    _tmp=$(mktemp -d)
+                    chmod 755 "$_tmp"  # readable by the _apt download user
+                    mkdir -p "$_tmp/parts" "$_tmp/lists/partial"
+                    for _f in $_parts; do
+                        sed "s#https\?://deb.parrot.sh/parrot#https://mirror.parrot.sh/direct/parrot#g" \
+                            "$_f" > "$_tmp/parts/$(basename "$_f")"
+                    done
+                    _opts="-o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts=$_tmp/parts -o Dir::State::Lists=$_tmp/lists"
+                    # shellcheck disable=SC2086
+                    apt-get $_opts update -qq 2>&1 && apt-get $_opts install -y -qq openssh-server 2>&1
+                    rm -rf "$_tmp"
+                else
+                    echo "openssh-server install failed; retrying once"
+                    sleep 5
+                    apt-get update -y -qq 2>&1 || true
+                    apt-get install -y -qq openssh-server 2>&1
+                fi
+            fi
         elif command -v dnf >/dev/null 2>&1; then
             dnf install -y -q hyperv-daemons openssh-server 2>&1
         elif command -v yum >/dev/null 2>&1; then
@@ -971,6 +1003,13 @@ install_hyperv_packages() {
     else
         report_progress "HYPERV_OPTIMIZE_WARNING" "Hyper-V optimization partially failed (non-fatal)"
         echo "WARNING: Some Hyper-V optimizations could not be installed (non-fatal)" | tee -a /tmp/error.log
+    fi
+
+    # The chroot's apt errors don't reach its exit status, so check the
+    # result: without sshd, post-boot SSH times out minutes later.
+    if [ ! -x "$root/usr/sbin/sshd" ] && [ ! -x "$root/usr/bin/sshd" ]; then
+        report_progress "HYPERV_OPTIMIZE_WARNING" "openssh-server is not installed; post-boot SSH will fail"
+        echo "WARNING: no sshd in the target after install attempts; post-boot SSH will fail" | tee -a /tmp/error.log
     fi
 }
 
