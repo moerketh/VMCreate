@@ -64,5 +64,16 @@ namespace VMCreate.Tests.GalleryTests
             var parrot = new GalleryItem { Name = "Parrot", LinuxDistro = LinuxDistro.Parrot };
             Assert.IsNull(Check(parrot, RdpBackend.Xrdp, null));
         }
+
+        [TestMethod]
+        public void Xrdp_InvalidOnArchFamily()
+        {
+            // Arch Linux does not ship xrdp/xorgxrdp in its official
+            // repositories (AUR only), so xrdp cannot be deployed there.
+            var arch = new GalleryItem { Name = "Arch", LinuxDistro = LinuxDistro.Arch };
+            Assert.IsNotNull(Check(arch, RdpBackend.Xrdp, null));
+            Assert.IsNull(Check(arch, RdpBackend.Auto, null));
+            Assert.IsNull(Check(arch, RdpBackend.None, null));
+        }
     }
 }

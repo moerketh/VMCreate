@@ -35,6 +35,10 @@ namespace VMCreate
     /// deliberately ends without RDP (console/SSH only) with a loud
     /// warning, and <see cref="InstallXrdpPostBootStep"/> is gated off
     /// NixOs items for the same reason.</item>
+    /// <item><b>Arch family</b> (Arch, BlackArch) without a desktop wayrdp
+    /// serves → <see cref="RdpBackend.None"/>: xorgxrdp is AUR-only, so xrdp
+    /// can't be installed, and <see cref="InstallXrdpPostBootStep"/> is gated
+    /// off Arch items.</item>
     /// <item><b>Switched to a Wayland desktop</b>
     /// (<see cref="VmCustomizations.SwitchedDesktopDisplayServer"/>, set by
     /// <see cref="DesktopSwitchStep"/>) that wayrdp cannot serve →
@@ -219,6 +223,17 @@ namespace VMCreate
                 resolved = RdpBackend.Wayrdp;
             else if (switchedToWayland)
                 resolved = RdpBackend.None;
+            else if (detected == LinuxDistro.Arch)
+            {
+                // xorgxrdp is AUR-only: neither Arch's [core]/[extra] nor the
+                // BlackArch repo carries it (BlackArch has xrdp alone, which
+                // can't serve a desktop without xorgxrdp). So xrdp is never an
+                // installable fallback on the Arch family; wayrdp, chosen
+                // above for Omarchy's Hyprland or a supported KDE/GNOME, is
+                // the only RDP backend there. The Arch and BlackArch base
+                // image (Arch-Linux-x86_64-basic) ships no desktop at all.
+                resolved = RdpBackend.None;
+            }
             else
                 resolved = RdpBackend.Xrdp;
 
@@ -254,6 +269,12 @@ namespace VMCreate
             {
                 logger.LogWarning(
                     "Auto-select RDP backend: VM {VMName} runs {Distro} (NixOS / Athena Nix). Selected: NONE — no installable RDP backend exists on the nix store (package-manager post-boot installs are structurally impossible; xrdp cannot be installed either). The VM is deployed console/SSH only; pick another distro if RDP is required.",
+                    shell.VmName, detected!.Value);
+            }
+            else if (resolved == RdpBackend.None && detected == LinuxDistro.Arch)
+            {
+                logger.LogWarning(
+                    "Auto-select RDP backend: VM {VMName} runs {Distro}, where xrdp can't be installed (xorgxrdp is AUR-only, in neither the Arch nor the BlackArch repos) and no desktop wayrdp serves was found. Selected: NONE — the VM is deployed console/SSH only. For RDP, pick KDE Plasma or GNOME on the customization page (wayrdp), or use an Omarchy image.",
                     shell.VmName, detected!.Value);
             }
             else if (switchedToWayland)

@@ -32,6 +32,12 @@ namespace VMCreate
             if (backend == RdpBackend.Wayrdp && !item.SupportsWayrdp())
                 return "wayrdp supports Hyprland (Omarchy images), KDE Plasma on Kali, Parrot and BlackArch, and GNOME on Kali and BlackArch at this time — use auto or xrdp.";
 
+            // xorgxrdp is AUR-only: in neither Arch's repos nor BlackArch's, so
+            // xrdp can't be installed on any Arch-based image. wayrdp is the
+            // only RDP backend there.
+            if (backend == RdpBackend.Xrdp && item?.LinuxDistro == LinuxDistro.Arch)
+                return "xrdp can't be installed on Arch-based images: xorgxrdp is AUR-only. Use auto or wayrdp.";
+
             if (effectiveDesktop == null)
                 return null;
 

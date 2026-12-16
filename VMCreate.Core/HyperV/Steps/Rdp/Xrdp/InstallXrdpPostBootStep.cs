@@ -70,7 +70,8 @@ namespace VMCreate
         public bool IsApplicable(GalleryItem? item, VmCustomizations? customizations)
             => !item.HasTag("headless")
                && customizations?.RdpBackend == RdpBackend.Xrdp
-               && item?.LinuxDistro != LinuxDistro.NixOs;
+               && item?.LinuxDistro != LinuxDistro.NixOs
+               && item?.LinuxDistro != LinuxDistro.Arch;
 
         public async Task ExecuteAsync(IGuestShell shell, GalleryItem item, VmCustomizations customizations, ILogger logger, CancellationToken ct)
         {

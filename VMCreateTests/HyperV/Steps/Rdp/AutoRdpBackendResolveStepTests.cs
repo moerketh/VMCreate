@@ -298,10 +298,13 @@ namespace VMCreate.Tests.HyperV.Steps
         }
 
         [TestMethod]
-        public async Task ExecuteAsync_WaylandOnOmarchyWithoutHyprland_ResolvesXrdp()
+        public async Task ExecuteAsync_WaylandOnOmarchyWithoutHyprland_ResolvesNone()
         {
             // wayrdp's wlroots backend needs the Hyprland default the script
-            // actually found; a Wayland verdict alone is not enough.
+            // actually found; a Wayland verdict alone is not enough. On Arch
+            // family guests xrdp is not in the official repositories (AUR
+            // only), so the safe fallback is no RDP backend rather than a
+            // deployment-failing install attempt.
             _shell.Setup(s => s.RunCommandAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                   .ReturnsAsync("ID=omarchy\nID_LIKE=arch\n");
             SetupScriptOutput("RDP_DETECT=wayland");
@@ -311,7 +314,8 @@ namespace VMCreate.Tests.HyperV.Steps
 
             await _step.ExecuteAsync(_shell.Object, item, c, _logger.Object, CancellationToken.None);
 
-            Assert.AreEqual(RdpBackend.Xrdp, c.RdpBackend);
+            Assert.AreEqual(RdpBackend.None, c.RdpBackend);
+            Assert.IsTrue(LoggedWarning(_logger), "Omarchy without detected Hyprland must warn");
         }
 
         // ── Hyprland on Omarchy → wayrdp (wlroots backend) ──────────────
@@ -352,29 +356,67 @@ namespace VMCreate.Tests.HyperV.Steps
         }
 
         [TestMethod]
-        public async Task ExecuteAsync_HyprlandWithoutOmarchyTag_ResolvesXrdp()
+        public async Task ExecuteAsync_HyprlandWithoutOmarchyTag_ResolvesNone()
         {
             // InstallWayrdpRdpStep serves Hyprland only on Omarchy images;
-            // picking wayrdp here would leave the VM without RDP.
+            // picking wayrdp here would leave the VM without RDP. On Arch
+            // family guests xrdp is not in the official repositories (AUR
+            // only), so the safe fallback is no RDP backend rather than a
+            // deployment-failing install attempt.
             SetupOsRelease("ID=arch\n");
             SetupScriptOutput("RDP_HYPRLAND=0.52.1\nRDP_DETECT=wayland");
             var c = new VmCustomizations { RdpBackend = RdpBackend.Auto };
 
             await _step.ExecuteAsync(_shell.Object, new GalleryItem { LinuxDistro = LinuxDistro.Arch }, c, _logger.Object, CancellationToken.None);
 
-            Assert.AreEqual(RdpBackend.Xrdp, c.RdpBackend);
+            Assert.AreEqual(RdpBackend.None, c.RdpBackend);
+            Assert.IsTrue(LoggedWarning(_logger), "Arch without an installable backend must warn");
         }
 
         [TestMethod]
-        public async Task ExecuteAsync_HyprlandButX11Default_StaysXrdp()
+        public async Task ExecuteAsync_ArchBasicHeadless_ResolvesNone()
         {
+            // The plain Arch Linux basic QCOW2 ships no desktop and xrdp is
+            // not available in the official pacman repositories. Auto must
+            // route to NONE, not attempt an xrdp install that will fail.
+            SetupOsRelease("ID=arch\n");
+            SetupScriptOutput("RDP_DETECT=x11");
+            var c = new VmCustomizations { RdpBackend = RdpBackend.Auto };
+
+            await _step.ExecuteAsync(_shell.Object, new GalleryItem { LinuxDistro = LinuxDistro.Arch }, c, _logger.Object, CancellationToken.None);
+
+            Assert.AreEqual(RdpBackend.None, c.RdpBackend);
+            Assert.IsTrue(LoggedWarning(_logger), "plain Arch without xrdp in repos must warn");
+        }
+
+        [TestMethod]
+        public async Task ExecuteAsync_ArchKde_StillResolvesWayrdp()
+        {
+            // wayrdp is the only available RDP backend on Arch, and it is
+            // valid when a supported Plasma desktop is actually detected.
+            SetupOsRelease("ID=arch\n");
+            SetupScriptOutput("RDP_PLASMA=6.8.0\nRDP_DETECT=wayland");
+            var c = new VmCustomizations { RdpBackend = RdpBackend.Auto };
+
+            await _step.ExecuteAsync(_shell.Object, new GalleryItem { LinuxDistro = LinuxDistro.Arch }, c, _logger.Object, CancellationToken.None);
+
+            Assert.AreEqual(RdpBackend.Wayrdp, c.RdpBackend);
+        }
+
+        [TestMethod]
+        public async Task ExecuteAsync_HyprlandButX11Default_ArchResolvesNone()
+        {
+            // Omarchy reports an Arch-family distro and xrdp is not available
+            // in the official repositories; with no Wayland default there is no
+            // installable RDP backend.
             SetupOsRelease("ID=omarchy\nID_LIKE=arch\n");
             SetupScriptOutput("RDP_HYPRLAND=0.52.1\nRDP_DETECT=x11");
             var c = new VmCustomizations { RdpBackend = RdpBackend.Auto };
 
             await _step.ExecuteAsync(_shell.Object, OmarchyItem(), c, _logger.Object, CancellationToken.None);
 
-            Assert.AreEqual(RdpBackend.Xrdp, c.RdpBackend);
+            Assert.AreEqual(RdpBackend.None, c.RdpBackend);
+            Assert.IsTrue(LoggedWarning(_logger), "Arch-family guest without installable backend must warn");
         }
 
         [TestMethod]

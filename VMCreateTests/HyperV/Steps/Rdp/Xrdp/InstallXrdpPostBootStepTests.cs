@@ -113,6 +113,22 @@ namespace VMCreate.Tests.HyperV.Steps
         }
 
         [TestMethod]
+        public void IsApplicable_FalseForArchItem_EvenWithExplicitXrdp()
+        {
+            // Safety net for the user who forces xrdp on an Arch-family
+            // guest: xrdp and xorgxrdp are not in the official pacman
+            // repositories (AUR only), so the script would exit 1 and hard-
+            // fail an otherwise healthy deployment. The deployment
+            // intentionally ends RDP-less instead.
+            var archItem = new GalleryItem { LinuxDistro = LinuxDistro.Arch };
+            Assert.IsFalse(_step.IsApplicable(archItem, _xrdpCustomizations));
+
+            foreach (var backend in new[] { RdpBackend.Auto, RdpBackend.Wayrdp, RdpBackend.None })
+                Assert.IsFalse(_step.IsApplicable(archItem, new VmCustomizations { RdpBackend = backend }),
+                    $"IsApplicable must be false for an Arch item with {backend}");
+        }
+
+        [TestMethod]
         public async Task ExecuteAsync_ResultLine_Installed_Succeeds()
         {
             _shell.Setup(s => s.RunCommandAsync(It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
