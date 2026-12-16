@@ -127,7 +127,7 @@ namespace VMCreate.HyperV.VmCreation
                 .Where(s => s.Order < upToOrderExclusive && s.Order >= fromOrderInclusive)
                 .ToList();
 
-            if (!steps.Any(s => s.IsApplicable(item, customizations)))
+            if (!steps.Any(s => PostBootStepPlanner.Applies(s, item, customizations)))
                 return;
 
             int completed = 0;
@@ -146,7 +146,7 @@ namespace VMCreate.HyperV.VmCreation
                 // 0→100% range. total is always >= 1 at the report below
                 // because a report only happens for a step that is about to
                 // run.
-                if (!step.IsApplicable(item, customizations)
+                if (!PostBootStepPlanner.Applies(step, item, customizations)
                     || (chrootCompleted?.Contains(step.Name) ?? false) && !step.RunsAfterChroot)
                 {
                     total--;
@@ -187,14 +187,14 @@ namespace VMCreate.HyperV.VmCreation
                 .Where(s => s.SupportsChroot)
                 .ToList();
 
-            if (!steps.Any(s => s.IsApplicable(item, customizations)))
+            if (!steps.Any(s => PostBootStepPlanner.Applies(s, item, customizations)))
                 return;
 
             int completed = 0;
             int total = steps.Count;
             foreach (var step in steps)
             {
-                if (!step.IsApplicable(item, customizations))
+                if (!PostBootStepPlanner.Applies(step, item, customizations))
                 {
                     total--;
                     continue;
@@ -242,7 +242,7 @@ namespace VMCreate.HyperV.VmCreation
             // not carry two different applicability models.
             var steps = _planner.GetOrderedCandidates(StepPlatform.Windows).ToList();
 
-            if (!steps.Any(s => s.IsApplicable(item, customizations)))
+            if (!steps.Any(s => PostBootStepPlanner.Applies(s, item, customizations)))
                 return;
 
             int completed = 0;
@@ -253,7 +253,7 @@ namespace VMCreate.HyperV.VmCreation
                 // Linux loop: skipped candidates leave the denominator so
                 // the bar covers the steps that actually run. The service
                 // must not carry two different progress models.
-                if (!step.IsApplicable(item, customizations))
+                if (!PostBootStepPlanner.Applies(step, item, customizations))
                 {
                     total--;
                     continue;

@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using VMCreate.HyperV.VmCreation;
+using VMCreate.MediaHandlers;
 
 namespace VMCreate.Tests.HyperV.VmCreation
 {
@@ -91,6 +92,45 @@ namespace VMCreate.Tests.HyperV.VmCreation
                 Assert.IsFalse(content.Contains("/opt/autorun"),
                     $"{script} still references the v1 /opt/autorun path");
             }
+        }
+
+        private Task<IsoBootCycleResult> RunForItemAsync(GalleryItem item, string pubkey)
+        {
+            var context = new VmCreationContext(
+                VmDeploymentPlan.FromSettings(new VmSettings { VMName = "TestVM" }),
+                new VmCustomizations(),
+                "source.vmdk",
+                item,
+                new MediaPreparationResult("media.vhdx", 2),
+                CancellationToken.None,
+                new Progress<CreateVMProgressInfo>());
+            return _runner.RunAsync(_shell.Object, "customize", pubkey, context, new VmCustomizations(), null, CancellationToken.None);
+        }
+
+        [TestMethod]
+        public async Task OfflineItem_PreparesMountOnly_AndFinalizesWithoutAutomationUser()
+        {
+            // Whonix: no packages, SSH or automation user may land in the
+            // image. prepare's fifth argument switches the script to
+            // mount-only, and finalize gets no key, so no user is created.
+            var result = await RunForItemAsync(new GalleryItem { OfflineCustomizationOnly = true }, "ssh-ed25519 AAAAKEY vmcreate");
+            Assert.IsTrue(result.Success, result.ErrorMessage);
+
+            var streamed = _commands.Where(c => c.StartsWith("[stream] ")).ToList();
+            StringAssert.EndsWith(streamed[0], " 8192 true");
+            StringAssert.EndsWith(streamed[1], "/customize_target.sh finalize ''");
+            Assert.IsFalse(streamed.Any(c => c.Contains("AAAAKEY")), "the SSH key must not reach an offline image");
+        }
+
+        [TestMethod]
+        public async Task RegularItem_PreparesWithOfflineFalse_AndKeepsTheKey()
+        {
+            var result = await RunForItemAsync(new GalleryItem(), "ssh-ed25519 AAAAKEY vmcreate");
+            Assert.IsTrue(result.Success, result.ErrorMessage);
+
+            var streamed = _commands.Where(c => c.StartsWith("[stream] ")).ToList();
+            StringAssert.EndsWith(streamed[0], " 8192 false");
+            StringAssert.Contains(streamed[1], "finalize 'ssh-ed25519 AAAAKEY vmcreate'");
         }
 
         [TestMethod]

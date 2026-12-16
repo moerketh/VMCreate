@@ -42,12 +42,17 @@ namespace VMCreate
         /// If the directory contains no disk files but does contain a nested archive
         /// (e.g. an OVA extracted from a ZIP), extracts it and searches again.
         /// </summary>
+        /// <param name="nameHint">
+        /// <see cref="GalleryItem.DiskFileNameHint"/>: only disks whose file
+        /// name contains it are candidates, for archives that hold several
+        /// VMs' disks. Null considers every disk.
+        /// </param>
         /// <returns>Full path to the best-matching disk file.</returns>
         /// <exception cref="FileNotFoundException">No supported disk file found.</exception>
         public string FindDiskFile(string directory, CancellationToken cancellationToken = default,
-            IProgress<CreateVMProgressInfo>? progress = null)
+            IProgress<CreateVMProgressInfo>? progress = null, string? nameHint = null)
         {
-            string? disk = ScanForDisk(directory);
+            string? disk = ScanForDisk(directory, nameHint);
             if (disk != null)
                 return disk;
 
@@ -73,13 +78,14 @@ namespace VMCreate
                     try { File.Delete(tempArchive); } catch { /* best effort */ }
                 }
 
-                disk = ScanForDisk(directory);
+                disk = ScanForDisk(directory, nameHint);
                 if (disk != null)
                     return disk;
             }
 
-            throw new FileNotFoundException(                $"No supported disk file found in {directory}. " +
-                $"Expected one of: {string.Join(", ", DiskExtensions)}");
+            throw new FileNotFoundException(string.IsNullOrEmpty(nameHint)
+                ? $"No supported disk file found in {directory}. Expected one of: {string.Join(", ", DiskExtensions)}"
+                : $"No disk file whose name contains '{nameHint}' found in {directory}. The image's layout may have changed.");
         }
 
         /// <summary>
@@ -163,7 +169,7 @@ namespace VMCreate
             }
         }
 
-        private string? ScanForDisk(string directory)
+        private string? ScanForDisk(string directory, string? nameHint)
         {
             if (!Directory.Exists(directory))
                 return null;
@@ -176,6 +182,8 @@ namespace VMCreate
             {
                 var candidates = files
                     .Where(f => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
+                    .Where(f => string.IsNullOrEmpty(nameHint)
+                                || Path.GetFileName(f).Contains(nameHint, StringComparison.OrdinalIgnoreCase))
                     .ToList();
 
                 if (candidates.Count == 0)

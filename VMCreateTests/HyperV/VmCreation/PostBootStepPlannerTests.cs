@@ -151,6 +151,58 @@ namespace VMCreate.Tests.HyperV.VmCreation
         }
 
         [TestMethod]
+        public void OfflineItem_PlansOnlyOfflineSafeChrootSteps()
+        {
+            var planner = new PostBootStepPlanner(new ICustomizationStep[]
+            {
+                new FakeChrootStep("Edit", 100, offlineSafe: true),
+                new FakeChrootStep("Packages", 200),
+                new FakeChrootStep("Live", 300, supportsChroot: false),
+                new FakeChrootStep("NotChroot", 400, supportsChroot: false, offlineSafe: true),
+            });
+            var offline = new GalleryItem { OfflineCustomizationOnly = true };
+
+            CollectionAssert.AreEqual(new[] { "Edit" },
+                planner.GetPlannedSteps(StepPlatform.Linux, offline, null).Select(s => s.Name).ToArray());
+            CollectionAssert.AreEqual(new[] { "Edit" },
+                planner.GetPlannedChrootSteps(offline, null).Select(s => s.Name).ToArray());
+            Assert.IsTrue(planner.NeedsIsoBootCycle(offline, null));
+            CollectionAssert.AreEqual(new[] { "Edit", "Packages" },
+                planner.GetPlannedChrootSteps(new GalleryItem(), null).Select(s => s.Name).ToArray(),
+                "a regular item still gets every chroot step");
+        }
+
+        [TestMethod]
+        public void OfflineItem_WithoutAnOfflineStep_BootsAsIs_EvenWhenXrdpIsRequested()
+        {
+            var planner = new PostBootStepPlanner(new ICustomizationStep[] { new FakeChrootStep("Packages", 200) });
+            var offline = new GalleryItem { OfflineCustomizationOnly = true };
+
+            Assert.IsFalse(planner.NeedsIsoBootCycle(offline, new VmCustomizations { ConfigureXrdp = true }),
+                "xrdp is a package install: it must not pull an offline image into the ISO stage");
+        }
+
+        [TestMethod]
+        public async System.Threading.Tasks.Task Whonix_RealSteps_GatewayGetsOnlyTheDhcpEdit_WorkstationBootsAsIs()
+        {
+            // Against every registered step with default customizations
+            // (OpenVPN on, RDP auto): nothing but the Gateway's file edit may
+            // apply to Whonix.
+            var planner = new PostBootStepPlanner(DiscoverSteps());
+            var items = await new Whonix().LoadGalleryItems();
+            var gateway = items.Single(i => i.Name.Contains("Gateway"));
+            var workstation = items.Single(i => i.Name.Contains("Workstation"));
+            var defaults = new VmCustomizations();
+
+            CollectionAssert.AreEqual(new[] { "Whonix Gateway DHCP" },
+                planner.GetPlannedSteps(StepPlatform.Linux, gateway, defaults).Select(s => s.Name).ToArray());
+            Assert.IsTrue(planner.NeedsIsoBootCycle(gateway, defaults));
+
+            Assert.AreEqual(0, planner.GetPlannedSteps(StepPlatform.Linux, workstation, defaults).Count);
+            Assert.IsFalse(planner.NeedsIsoBootCycle(workstation, defaults));
+        }
+
+        [TestMethod]
         public void GetPlannedChrootSteps_FiltersCapabilityAndApplicability_InOrder()
         {
             var planner = new PostBootStepPlanner(new ICustomizationStep[]
@@ -226,8 +278,10 @@ namespace VMCreate.Tests.HyperV.VmCreation
         private sealed class FakeChrootStep : ICustomizationStep
         {
             public FakeChrootStep(string name, int order, bool applicable = true,
-                bool supportsChroot = true, bool runsAfterChroot = false, StepPlatform platform = StepPlatform.Linux)
+                bool supportsChroot = true, bool runsAfterChroot = false, StepPlatform platform = StepPlatform.Linux,
+                bool offlineSafe = false)
             {
+                OfflineSafe = offlineSafe;
                 Name = name;
                 Order = order;
                 _applicable = applicable;
@@ -244,6 +298,8 @@ namespace VMCreate.Tests.HyperV.VmCreation
             public string? ProgressPhaseId => null;
             bool ICustomizationStep.SupportsChroot => SupportsChroot;
             bool ICustomizationStep.RunsAfterChroot => RunsAfterChroot;
+            bool ICustomizationStep.OfflineSafe => OfflineSafe;
+            private bool OfflineSafe { get; }
             private bool SupportsChroot { get; }
             private bool RunsAfterChroot { get; }
             public bool IsApplicable(GalleryItem? item, VmCustomizations? customizations) => _applicable;

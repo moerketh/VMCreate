@@ -162,7 +162,7 @@ namespace VMCreate
                     // Auto-detect the disk file inside the extracted directory.
                     // Handles nested archives (e.g. OVA inside ZIP) automatically.
                     sourceFile = await Task.Run(() =>
-                        _diskFileDetector.FindDiskFile(extractDest, cancellationToken, createVmProgressInfo));
+                        _diskFileDetector.FindDiskFile(extractDest, cancellationToken, createVmProgressInfo, galleryItem.DiskFileNameHint));
                     _logger.LogInformation("Detected disk file {DiskFile}", sourceFile);
                 }
                 else

@@ -1053,6 +1053,71 @@ namespace VMCreate.Tests.HyperV.VmCreation
             Assert.AreEqual("Verify", order[0], "verification must happen before the ISO is attached");
         }
 
+        [TestMethod]
+        public async Task PrivateSwitch_GatewayKeepsItsNicThenGetsAPrivateSecondNic()
+        {
+            // Whonix Gateway: eth0 external, eth1 on the private switch. The
+            // guest names NICs in the order they are added.
+            _item.PrivateSwitchName = "Whonix";
+            var order = new List<string>();
+            _networkManager.Setup(n => n.EnsurePrivateSwitchAsync("Whonix", It.IsAny<CancellationToken>()))
+                .Callback(() => order.Add("Ensure")).Returns(Task.CompletedTask);
+            _networkManager.Setup(n => n.ConnectNetworkAdapter(It.IsAny<VmDeploymentPlan>(), It.IsAny<CancellationToken>()))
+                .Callback((VmDeploymentPlan p, CancellationToken _) => order.Add("Connect:" + (p.SwitchName ?? "default")))
+                .Returns(Task.CompletedTask);
+            _networkManager.Setup(n => n.AddNetworkAdapterOnSwitchAsync(It.IsAny<VmDeploymentPlan>(), "Whonix", "Whonix", It.IsAny<CancellationToken>()))
+                .Callback(() => order.Add("AddPrivate")).Returns(Task.CompletedTask);
+
+            await ExecuteAsync(generation: 2);
+
+            CollectionAssert.AreEqual(new[] { "Ensure", "Connect:default", "AddPrivate" }, order);
+        }
+
+        [TestMethod]
+        public async Task PrivateSwitchOnly_WorkstationsOnlyNicIsOnThePrivateSwitch()
+        {
+            _item.PrivateSwitchName = "Whonix";
+            _item.PrivateSwitchOnly = true;
+
+            await ExecuteAsync(generation: 2);
+
+            _networkManager.Verify(n => n.EnsurePrivateSwitchAsync("Whonix", It.IsAny<CancellationToken>()), Times.Once);
+            _networkManager.Verify(n => n.ConnectNetworkAdapter(
+                It.Is<VmDeploymentPlan>(p => p.SwitchName == "Whonix"), It.IsAny<CancellationToken>()), Times.Once);
+            _networkManager.Verify(n => n.ConnectNetworkAdapter(
+                It.Is<VmDeploymentPlan>(p => p.SwitchName != "Whonix"), It.IsAny<CancellationToken>()), Times.Never);
+            _networkManager.Verify(n => n.AddNetworkAdapterOnSwitchAsync(
+                It.IsAny<VmDeploymentPlan>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [TestMethod]
+        public async Task OfflineItem_AfterItsIsoEdits_StartsWithoutTempNicOrSsh()
+        {
+            _item.OfflineCustomizationOnly = true;
+            _stepPlanner.Setup(p => p.NeedsIsoBootCycle(It.IsAny<GalleryItem?>(), It.IsAny<VmCustomizations?>())).Returns(true);
+
+            var context = await ExecuteAsync(generation: 2);
+
+            _isoBootRunner.Verify(r => r.RunAsync(It.IsAny<VmCreationContext>(), 2, It.IsAny<string>(),
+                It.IsAny<VmCustomizations>(), It.IsAny<IProgress<CreateVMProgressInfo>>(), It.IsAny<CancellationToken>()), Times.Once);
+            _networkManager.Verify(n => n.AddTemporaryNetworkAdapter(It.IsAny<VmDeploymentPlan>(), It.IsAny<CancellationToken>()), Times.Never);
+            _guestShellFactory.Verify(f => f.Create(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            _lifecycleManager.Verify(m => m.StartVM(_plan, It.IsAny<CancellationToken>()), Times.Exactly(2),
+                "started for the ISO stage, then again on the edited disk");
+            Assert.IsFalse(context.GuestReady, "nothing waited for the guest");
+        }
+
+        [TestMethod]
+        public async Task OfflineItem_WithABiosOnlyDisk_IsRefused_BeforeTheVmExists()
+        {
+            _item.OfflineCustomizationOnly = true;
+
+            var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => ExecuteAsync(generation: 1));
+
+            StringAssert.Contains(ex.Message, "UEFI");
+            _lifecycleManager.Verify(m => m.CreateVMAsync(It.IsAny<VmDeploymentPlan>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
         private async Task<VmCreationContext> ExecuteAsync(int generation)
         {
             var context = new VmCreationContext(

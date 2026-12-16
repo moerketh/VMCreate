@@ -47,6 +47,15 @@ namespace VMCreate
         bool RunsAfterChroot => false;
 
         /// <summary>
+        /// True for a chroot step that only edits files in the target, with no
+        /// package installs and no network access. Only such steps run on a
+        /// <see cref="GalleryItem.OfflineCustomizationOnly"/> item, whose ISO
+        /// stage mounts the disk and does nothing else. Implies
+        /// <see cref="SupportsChroot"/>. Defaults to false.
+        /// </summary>
+        bool OfflineSafe => false;
+
+        /// <summary>
         /// The guest OS this step targets. The orchestrator only runs a step whose
         /// <see cref="Platform"/> matches the VM being deployed, so Linux steps never run
         /// over PowerShell Direct and Windows steps never run over SSH. Required — every

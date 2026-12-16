@@ -218,14 +218,39 @@ namespace VMCreate.Tests.GalleryTests
         [TestMethod]
         public async Task Whonix_ShipsSha512ChecksumUri()
         {
-            var item = (await new Whonix().LoadGalleryItems()).Single();
-
+            foreach (var item in await new Whonix().LoadGalleryItems())
+            {
             Assert.IsFalse(string.IsNullOrEmpty(item.ChecksumUri),
                 "Whonix must wire its .sha512sums sidecar so downloads verify");
             Assert.AreEqual("SHA512", item.ChecksumAlgorithm,
                 "Whonix publishes SHA-512 only — the loader must not claim SHA-256");
             StringAssert.EndsWith(item.ChecksumUri, ".ova.sha512sums",
                 "checksum URI must be the sidecar next to the OVA");
+            }
+        }
+
+        [TestMethod]
+        public async Task Whonix_OffersGatewayAndWorkstation_FromTheSameOva_OnAPrivateSwitch()
+        {
+            var items = await new Whonix().LoadGalleryItems();
+            Assert.AreEqual(2, items.Count);
+            var gateway = items.Single(i => i.Name.StartsWith("Whonix Gateway "));
+            var workstation = items.Single(i => i.Name.StartsWith("Whonix Workstation "));
+
+            Assert.AreEqual(gateway.DiskUri, workstation.DiskUri, "both come from the one OVA");
+            // The OVA's disks are Whonix-Gateway-LXQt-disk001.vmdk and
+            // Whonix-Workstation-LXQt-disk002.vmdk.
+            Assert.AreEqual("Gateway", gateway.DiskFileNameHint);
+            Assert.AreEqual("Workstation", workstation.DiskFileNameHint);
+
+            Assert.AreEqual(Whonix.PrivateSwitch, gateway.PrivateSwitchName);
+            Assert.IsFalse(gateway.PrivateSwitchOnly, "the Gateway keeps its external NIC");
+            Assert.AreEqual(Whonix.PrivateSwitch, workstation.PrivateSwitchName);
+            Assert.IsTrue(workstation.PrivateSwitchOnly, "the Workstation reaches the network only through the Gateway");
+
+            Assert.IsTrue(gateway.OfflineCustomizationOnly && workstation.OfflineCustomizationOnly);
+            Assert.IsTrue(gateway.HasTag(global::VMCreate.Gallery.distributions.WhonixGatewayDhcpStep.GatewayTag));
+            Assert.IsFalse(workstation.HasTag(global::VMCreate.Gallery.distributions.WhonixGatewayDhcpStep.GatewayTag));
         }
     }
 }

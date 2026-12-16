@@ -95,11 +95,18 @@ namespace VMCreate.HyperV.VmCreation
             };
             string swapMb = "8192";
 
+            // An offline item (Whonix) allows no deploy-time guest access:
+            // prepare only mounts the target, and finalize gets no key, so
+            // no automation user or SSH key lands in the image.
+            bool offline = context?.GalleryItem?.OfflineCustomizationOnly == true;
+            if (offline)
+                sshPublicKey = null;
+
             // ── Phase 1: prepare (mount + built-in chroot work) ─────────
             var output = new System.Text.StringBuilder();
             var hvsockCapability = await RunPhaseAsync(
                 concrete, scenario, scenarioScript,
-                $"prepare {xrdp} {BashSingleQuote(nameservers ?? "")} {swapMb}",
+                $"prepare {xrdp} {BashSingleQuote(nameservers ?? "")} {swapMb} {(offline ? "true" : "false")}",
                 progress, output, ct);
             if (hvsockCapability is { failed: true, message: var prepareError })
                 return await FailWithCleanupAsync(concrete, scenarioScript, prepareError!, output, ct);

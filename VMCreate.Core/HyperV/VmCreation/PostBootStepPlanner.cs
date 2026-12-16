@@ -93,10 +93,22 @@ namespace VMCreate.HyperV.VmCreation
         /// </summary>
         public static bool NeedsIsoBootCycle(
             GalleryItem? item, VmCustomizations? customizations, IEnumerable<ICustomizationStep> steps)
-            => customizations?.ConfigureXrdp == true
+            => (customizations?.ConfigureXrdp == true && item?.OfflineCustomizationOnly != true)
                || steps.Any(s => s.Phase == CustomizationPhase.PostBoot
                                  && s.Platform == StepPlatform.Linux
-                                 && s.IsApplicable(item, customizations));
+                                 && Applies(s, item, customizations));
+
+        /// <summary>
+        /// Whether <paramref name="step"/> runs for this deployment: its own
+        /// <see cref="ICustomizationStep.IsApplicable"/>, and on a
+        /// <see cref="GalleryItem.OfflineCustomizationOnly"/> item only an
+        /// <see cref="ICustomizationStep.OfflineSafe"/> chroot step. Every
+        /// place that decides whether a step runs goes through this, so an
+        /// offline image never gets a package install or an SSH session.
+        /// </summary>
+        public static bool Applies(ICustomizationStep step, GalleryItem? item, VmCustomizations? customizations)
+            => (item?.OfflineCustomizationOnly != true || (step.OfflineSafe && step.SupportsChroot))
+               && step.IsApplicable(item, customizations);
 
         private readonly IEnumerable<ICustomizationStep> _customizationSteps;
 
@@ -116,14 +128,14 @@ namespace VMCreate.HyperV.VmCreation
         /// <inheritdoc/>
         public IReadOnlyList<ICustomizationStep> GetPlannedSteps(StepPlatform platform, GalleryItem? item, VmCustomizations? customizations)
             => GetOrderedCandidates(platform)
-                .Where(s => s.IsApplicable(item, customizations))
+                .Where(s => Applies(s, item, customizations))
                 .ToList();
 
         /// <inheritdoc/>
         public IReadOnlyList<ICustomizationStep> GetPlannedChrootSteps(GalleryItem? item, VmCustomizations? customizations)
             => GetOrderedCandidates(StepPlatform.Linux)
                 .Where(s => s.SupportsChroot)
-                .Where(s => s.IsApplicable(item, customizations))
+                .Where(s => Applies(s, item, customizations))
                 .ToList();
 
         /// <inheritdoc/>

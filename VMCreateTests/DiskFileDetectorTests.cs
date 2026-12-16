@@ -51,6 +51,29 @@ namespace VMCreate.Tests
         }
 
         [TestMethod]
+        public void FindDiskFile_NameHint_PicksThatVmsDisk_NotTheLargest()
+        {
+            // The Whonix OVA holds both VMs' disks; the Workstation's is larger.
+            string gateway = Path.Combine(_tempDir, "Whonix-Gateway-LXQt-disk001.vmdk");
+            string workstation = Path.Combine(_tempDir, "Whonix-Workstation-LXQt-disk002.vmdk");
+            File.WriteAllBytes(gateway, new byte[1024]);
+            File.WriteAllBytes(workstation, new byte[4096]);
+
+            Assert.AreEqual(gateway, _detector.FindDiskFile(_tempDir, nameHint: "gateway"), "the hint is case-insensitive");
+            Assert.AreEqual(workstation, _detector.FindDiskFile(_tempDir, nameHint: "Workstation"));
+            Assert.AreEqual(workstation, _detector.FindDiskFile(_tempDir), "without a hint the largest disk wins");
+        }
+
+        [TestMethod]
+        public void FindDiskFile_NameHintMatchingNothing_Throws_RatherThanPickingAnotherDisk()
+        {
+            File.WriteAllBytes(Path.Combine(_tempDir, "Whonix-Workstation-LXQt-disk002.vmdk"), new byte[4096]);
+
+            var ex = Assert.ThrowsExactly<FileNotFoundException>(() => _detector.FindDiskFile(_tempDir, nameHint: "Gateway"));
+            StringAssert.Contains(ex.Message, "'Gateway'");
+        }
+
+        [TestMethod]
         public void FindDiskFile_MultipleVhdxAllPartitioned_KeepsTheLargest()
         {
             string small = Path.Combine(_tempDir, "a.vhdx");

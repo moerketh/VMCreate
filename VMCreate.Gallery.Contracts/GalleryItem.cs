@@ -262,6 +262,41 @@ namespace VMCreate
         public bool HasUnattendedInstallPath { get; set; }
 
         /// <summary>
+        /// For archives that hold several disks (the Whonix OVA ships the
+        /// Gateway and the Workstation): deploy the disk whose file name
+        /// contains this text, case-insensitively. When no disk matches, the
+        /// deploy fails rather than picking another one. Null picks the
+        /// largest disk.
+        /// </summary>
+        public string? DiskFileNameHint { get; set; }
+
+        /// <summary>
+        /// Name of a private Hyper-V switch (VM-to-VM only, no host or outside
+        /// access) the VM is attached to. It is created when missing. By
+        /// default the VM keeps its usual NIC and gets a second one on this
+        /// switch (the Whonix Gateway); see <see cref="PrivateSwitchOnly"/>.
+        /// </summary>
+        public string? PrivateSwitchName { get; set; }
+
+        /// <summary>
+        /// With <see cref="PrivateSwitchName"/>: the VM's only NIC is on the
+        /// private switch (the Whonix Workstation, which reaches the network
+        /// through the Gateway).
+        /// </summary>
+        public bool PrivateSwitchOnly { get; set; }
+
+        /// <summary>
+        /// The image must not be changed through the guest at deploy time: no
+        /// package installs, automation user, SSH or post-boot steps. The ISO
+        /// stage, when one is needed, mounts the disk and runs only steps
+        /// marked <see cref="ICustomizationStep.OfflineSafe"/>; without such a
+        /// step the image boots as converted. For privacy appliances (Whonix),
+        /// whose package sources only work over Tor and whose design rules out
+        /// deploy-time changes.
+        /// </summary>
+        public bool OfflineCustomizationOnly { get; set; }
+
+        /// <summary>
         /// Returns true for pre-installed disk images (VHDX, VHD, VMDK, QCOW2, OVA)
         /// as opposed to ISO installers that require manual installation.
         /// </summary>

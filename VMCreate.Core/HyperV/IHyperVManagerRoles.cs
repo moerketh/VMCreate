@@ -114,6 +114,18 @@ namespace VMCreate
         /// adapter or its MAC is missing.
         /// </summary>
         Task<string> GetPrimaryAdapterMacAddressAsync(VmDeploymentPlan plan, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Creates a private switch (VM-to-VM only, no host adapter) with this
+        /// name unless a switch of that name already exists, of any type.
+        /// </summary>
+        Task EnsurePrivateSwitchAsync(string switchName, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Adds a further NIC named <paramref name="adapterName"/>, connected
+        /// to <paramref name="switchName"/>.
+        /// </summary>
+        Task AddNetworkAdapterOnSwitchAsync(VmDeploymentPlan plan, string adapterName, string switchName, CancellationToken cancellationToken);
     }
 
     /// <summary>

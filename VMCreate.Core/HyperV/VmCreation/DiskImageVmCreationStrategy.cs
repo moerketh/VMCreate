@@ -153,6 +153,15 @@ namespace VMCreate.HyperV.VmCreation
                 // image would never reach the guest — while the pinned-address
                 // SSH wait then burns its full budget on an address the guest
                 // will never have. Fail loudly before any disk is created.
+                // The clone scenario installs packages and an automation user;
+                // only the customize scenario has a mount-only mode.
+                if (item.OfflineCustomizationOnly && detectedGeneration == 1)
+                {
+                    throw new InvalidOperationException(
+                        $"'{item.Name}' allows no deploy-time changes, but its disk is BIOS-only and would need the " +
+                        "cloning ISO's conversion, which changes the image. Offline images must be UEFI-bootable.");
+                }
+
                 if (vmCustomizations.HasStaticNetwork && !isCloudInit)
                 {
                     throw new InvalidOperationException(
@@ -179,7 +188,7 @@ namespace VMCreate.HyperV.VmCreation
                 await _configManager.RecordLoginCredentials(plan, item.InitialUsername, item.InitialPassword, cancellationToken);
 
                 progress.Report(CreateVMProgressInfo.ForPhase(VmDeploymentPhase.CreateVM, VmDeploymentSubStep.ConnectNic));
-                await _networkManager.ConnectNetworkAdapter(plan, cancellationToken);
+                await ConnectNetworkAsync(plan, item, cancellationToken);
 
                 progress.Report(CreateVMProgressInfo.ForPhase(VmDeploymentPhase.CreateVM, VmDeploymentSubStep.ConfigureHardware));
                 await _configManager.SetCpuCount(plan, cancellationToken);
@@ -310,7 +319,18 @@ namespace VMCreate.HyperV.VmCreation
 
                 var postBootSteps = GetPostBootSteps(item, vmCustomizations).ToList();
 
-                if (needsIsoBootCycle || needsCloudInitPostBoot)
+                if (needsIsoBootCycle && item.OfflineCustomizationOnly)
+                {
+                    // An offline image allows no deploy-time guest access: the
+                    // cycle made its file edits and powered the VM off, so boot
+                    // the edited disk and finish. No temporary NIC, no SSH.
+                    progress.Report(CreateVMProgressInfo.ForPhase(VmDeploymentPhase.StartVM));
+                    await _lifecycleManager.StartVM(plan, cancellationToken);
+                    _logger.LogInformation(
+                        "Offline image {VMName}: started after its ISO file edits; no post-boot access by design",
+                        plan.VmName);
+                }
+                else if (needsIsoBootCycle || needsCloudInitPostBoot)
                 {
                     if (postBootSteps.Count > 0)
                         progress.Report(CreateVMProgressInfo.ForPhase(VmDeploymentPhase.PostBoot));
@@ -594,6 +614,36 @@ namespace VMCreate.HyperV.VmCreation
                 BuildStaticNetwork(customizations, primaryMac));
             seedPathCaptured(seedIsoPath);
             await _bootManager.AddBootDvd(plan, seedIsoPath, cancellationToken);
+        }
+
+        /// <summary>
+        /// Wires the VM's NICs. By default one NIC on the plan's switch. An
+        /// item with <see cref="GalleryItem.PrivateSwitchName"/> also gets a
+        /// NIC on that private switch (created when missing), as its second
+        /// NIC; with <see cref="GalleryItem.PrivateSwitchOnly"/> that is its
+        /// only NIC. Order matters: the guest names NICs in the order they
+        /// were added (the Whonix Gateway expects eth0 external, eth1
+        /// internal).
+        /// </summary>
+        private async Task ConnectNetworkAsync(VmDeploymentPlan plan, GalleryItem item, CancellationToken cancellationToken)
+        {
+            string? privateSwitch = string.IsNullOrWhiteSpace(item.PrivateSwitchName) ? null : item.PrivateSwitchName;
+            if (privateSwitch is null)
+            {
+                await _networkManager.ConnectNetworkAdapter(plan, cancellationToken);
+                return;
+            }
+
+            await _networkManager.EnsurePrivateSwitchAsync(privateSwitch, cancellationToken);
+            if (item.PrivateSwitchOnly)
+            {
+                await _networkManager.ConnectNetworkAdapter(plan with { SwitchName = privateSwitch }, cancellationToken);
+            }
+            else
+            {
+                await _networkManager.ConnectNetworkAdapter(plan, cancellationToken);
+                await _networkManager.AddNetworkAdapterOnSwitchAsync(plan, privateSwitch, privateSwitch, cancellationToken);
+            }
         }
 
         private IEnumerable<ICustomizationStep?> GetPostBootSteps(GalleryItem item, VmCustomizations customizations)

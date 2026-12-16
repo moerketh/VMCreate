@@ -83,6 +83,41 @@ namespace VMCreate
             _logger.LogInformation("Removed temporary network adapter 'VMCreate Temp' (if present).");
         }
 
+        public async Task EnsurePrivateSwitchAsync(string switchName, CancellationToken cancellationToken)
+        {
+            if (await SwitchExistsAsync(switchName, cancellationToken))
+            {
+                _logger.LogInformation("Switch '{SwitchName}' already exists; using it.", switchName);
+                return;
+            }
+
+            var result = await _executor.RunCommandAsync("New-VMSwitch",
+                new System.Collections.Generic.Dictionary<string, object?>
+                {
+                    ["Name"] = switchName,
+                    ["SwitchType"] = "Private",
+                }, cancellationToken);
+            if (result.HadErrors)
+                throw new Exception($"Failed to create private switch '{switchName}': {result.ErrorSummary}");
+
+            _logger.LogInformation("Created private switch '{SwitchName}'.", switchName);
+        }
+
+        public async Task AddNetworkAdapterOnSwitchAsync(VmDeploymentPlan plan, string adapterName, string switchName, CancellationToken cancellationToken)
+        {
+            var result = await _executor.RunCommandAsync("Add-VMNetworkAdapter",
+                new System.Collections.Generic.Dictionary<string, object?>
+                {
+                    ["VMName"] = plan.VmName,
+                    ["Name"] = adapterName,
+                    ["SwitchName"] = switchName,
+                }, cancellationToken);
+            if (result.HadErrors)
+                throw new Exception($"Failed to add network adapter '{adapterName}' on switch '{switchName}': {result.ErrorSummary}");
+
+            _logger.LogInformation("Added network adapter '{AdapterName}' on switch '{SwitchName}'.", adapterName, switchName);
+        }
+
         /// <summary>
         /// Get-VMSwitch by exact name: any output row means the switch exists.
         /// A name that matches nothing yields an empty result (SilentlyContinue),

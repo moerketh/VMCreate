@@ -32,6 +32,9 @@ case "$SUBCOMMAND" in
         XRDP_FLAG="${2:-false}"
         VMCREATE_NAMESERVERS="${3:-}"
         VMCREATE_SWAP_MB="${4:-8192}"
+        # true for images that allow no deploy-time changes beyond the
+        # host's file-edit steps (Whonix): mount only, see below.
+        OFFLINE="${5:-false}"
         ;;
     finalize)
         SSH_PUBKEY="${2:-}"
@@ -215,8 +218,10 @@ mount_fstab_extras() {
 mount_fstab_extras
 
 # ── Create swap file (most GPT gallery images ship without swap) ───────
-report_progress "CREATE_SWAP" "Creating swap file"
-create_swap_file /mnt/new "${VMCREATE_SWAP_MB:-8192}"
+if [ "$OFFLINE" != "true" ]; then
+    report_progress "CREATE_SWAP" "Creating swap file"
+    create_swap_file /mnt/new "${VMCREATE_SWAP_MB:-8192}"
+fi
 
 # Bind mounts for chroot
 mount --bind /dev /mnt/new/dev
@@ -225,6 +230,12 @@ mount --bind /sys /mnt/new/sys
 mount --bind /dev/pts /mnt/new/dev/pts
 modprobe efivarfs
 mount --bind /sys/firmware/efi/efivars /mnt/new/sys/firmware/efi/efivars || true
+# An offline image (Whonix) allows no deploy-time changes besides the
+# host's file-edit steps: no resolv.conf, packages, SSH or network fixes.
+if [ "$OFFLINE" = "true" ]; then
+    echo "Offline image: skipping packages, DNS, SSH and network changes"
+else
+
 setup_chroot_dns /mnt/new "$VMCREATE_NAMESERVERS"
 
 # Copy autorun files for chroot scripts
@@ -276,6 +287,8 @@ if [ "$XRDP_FLAG" = "true" ]; then
     rm -f /mnt/new/usr/sbin/policy-rc.d
     rm -f /mnt/new/opt/vmcreate/install_xrdp.sh
 fi
+
+fi # ── end of the work offline images skip ──────────────────────────────
 
 # NOTE: guest PowerShell (pwsh) installation removed — all Linux post-boot
 # customization runs over SSH with bash scripts; pwsh/PS-remoting was never

@@ -113,6 +113,12 @@ namespace VMCreate
         public Task<bool> SwitchExistsAsync(string switchName, CancellationToken cancellationToken)
             => _network.SwitchExistsAsync(switchName, cancellationToken);
 
+        public Task EnsurePrivateSwitchAsync(string switchName, CancellationToken cancellationToken)
+            => _network.EnsurePrivateSwitchAsync(switchName, cancellationToken);
+
+        public Task AddNetworkAdapterOnSwitchAsync(VmDeploymentPlan plan, string adapterName, string switchName, CancellationToken cancellationToken)
+            => _network.AddNetworkAdapterOnSwitchAsync(plan, adapterName, switchName, cancellationToken);
+
         public Task<string> GetPrimaryAdapterMacAddressAsync(VmDeploymentPlan plan, CancellationToken cancellationToken)
             => _network.GetPrimaryAdapterMacAddressAsync(plan, cancellationToken);
 
