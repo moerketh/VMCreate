@@ -275,5 +275,14 @@ namespace VMCreate
             InstallOpenVpn || ConfigureHtbVpn || SyncTimezone
             || !string.IsNullOrEmpty(DesktopEnvironmentId)
             || DistributionOptions.Any(o => o.IsEnabled);
+
+        /// <summary>
+        /// Skip injecting the bundled <c>unattend.xml</c> into Windows VHDXs.
+        /// Use only for non-interactive/headless scenarios where elevation is
+        /// unavailable and the caller accepts an un-attended first boot (OOBE
+        /// will run manually; PowerShell Direct post-boot steps may fail because
+        /// the automation account has not been created). Default is false.
+        /// </summary>
+        public bool SkipUnattend { get; set; }
     }
 }

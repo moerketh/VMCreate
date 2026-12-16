@@ -121,6 +121,12 @@ namespace VMCreate.CLI.Commands
                 DefaultValueFactory = _ => false
             };
 
+            var skipUnattendOpt = new Option<bool>("--skip-unattend")
+            {
+                Description = "Skip injecting unattend.xml into Windows VHDXs. Use in non-interactive/headless runs that cannot elevate; the first boot will be interactive OOBE and post-boot automation may fail.",
+                DefaultValueFactory = _ => false
+            };
+
             var switchOpt = new Option<string>("--switch")
             {
                 Description = "Hyper-V virtual switch to connect the VM's network adapter to (default: Default Switch)."
@@ -263,6 +269,7 @@ namespace VMCreate.CLI.Commands
             cmd.Options.Add(desktopOpt);
             cmd.Options.Add(releaseOpt);
             cmd.Options.Add(noIntegrationSvcOpt);
+            cmd.Options.Add(skipUnattendOpt);
             cmd.Options.Add(switchOpt);
             cmd.Options.Add(folderOpt);
             cmd.Options.Add(tagOpt);
@@ -306,6 +313,7 @@ namespace VMCreate.CLI.Commands
                     Desktop = parseResult.GetValue(desktopOpt),
                     Release = parseResult.GetValue(releaseOpt),
                     NoIntegrationServices = parseResult.GetValue(noIntegrationSvcOpt),
+                    SkipUnattend = parseResult.GetValue(skipUnattendOpt),
                     SwitchName = parseResult.GetValue(switchOpt),
                     Folder = parseResult.GetValue(folderOpt),
                     Tags = parseResult.GetValue(tagOpt) ?? Array.Empty<string>(),
@@ -641,6 +649,33 @@ namespace VMCreate.CLI.Commands
                 }
             }
 
+            // ── --skip-unattend: only meaningful for Windows native Hyper-V images ──
+            if (args.SkipUnattend && !galleryItem.IsWindows)
+            {
+                PrintError(jsonMode, "validation",
+                    "--skip-unattend only applies to Windows gallery images.");
+                return ExitCodes.InvalidArguments;
+            }
+
+            // ── Elevation gate for non-interactive Windows native Hyper-V deploys ──
+            // Injecting unattend.xml into a Windows VHDX requires a full
+            // Administrator token (Mount-VHD). In --non-interactive mode there is
+            // no one to approve the UAC prompt, so fail fast before the
+            // multi-gigabyte download starts unless the caller explicitly opts
+            // out of unattended setup with --skip-unattend.
+            if (args.NonInteractive
+                && galleryItem.IsWindows
+                && galleryItem.IsNativeHyperV
+                && !args.SkipUnattend
+                && !ElevatedUnattendInjector.IsCurrentProcessElevated())
+            {
+                PrintError(jsonMode, "validation",
+                    "This Windows image requires Administrator elevation to inject unattend.xml. " +
+                    "Run the CLI from an elevated prompt, or add --skip-unattend to deploy without unattended setup " +
+                    "(interactive OOBE; PowerShell Direct post-boot steps may fail).");
+                return ExitCodes.InvalidArguments;
+            }
+
             // ── PowerShell warmup (overlaps download/extract) ────────────────
             // The first Hyper-V PowerShell call of the process pays ~600 ms
             // InitialSessionState build + ~2.3 s first-runspace-open (module
@@ -852,6 +887,7 @@ namespace VMCreate.CLI.Commands
                 RdpBackend = rdpBackend,
                 DesktopEnvironmentId = desktopEnvironmentId,
                 EnableIntegrationServices = !args.NoIntegrationServices,
+                SkipUnattend = args.SkipUnattend,
                 DnsMode = string.Equals(args.DnsMode, "custom", StringComparison.OrdinalIgnoreCase)
                     ? DnsMode.Custom
                     : DnsMode.Host,
@@ -1163,6 +1199,7 @@ namespace VMCreate.CLI.Commands
         public string? Desktop { get; set; }
         public string? Release { get; set; }
         public bool NoIntegrationServices { get; set; }
+        public bool SkipUnattend { get; set; }
         public string? SwitchName { get; set; }
         public string? Folder { get; set; }
         public string[] Tags { get; set; } = Array.Empty<string>();

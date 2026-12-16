@@ -204,6 +204,30 @@ namespace VMCreate.Tests.HyperV.VmCreation
         }
 
         [TestMethod]
+        public async Task CreateVMAsync_SkipsUnattendInjection_WhenSkipUnattendRequested_Windows()
+        {
+            _item.IsWindows = true;
+            _customizations.SkipUnattend = true;
+
+            await ExecuteAsync();
+
+            _unattendInjector.Verify(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _diskManager.Verify(h => h.AddExistingHardDrive(_plan, _mediaPath, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [TestMethod]
+        public async Task CreateVMAsync_StillClearsReadOnlyFlag_WhenSkipUnattendRequested_Windows()
+        {
+            _item.IsWindows = true;
+            _customizations.SkipUnattend = true;
+            File.SetAttributes(_mediaPath, FileAttributes.ReadOnly);
+
+            await ExecuteAsync();
+
+            Assert.IsFalse(File.GetAttributes(_mediaPath).HasFlag(FileAttributes.ReadOnly));
+        }
+
+        [TestMethod]
         public async Task CreateVMAsync_DoesNotInjectUnattend_Linux()
         {
             _item.IsWindows = false;

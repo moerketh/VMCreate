@@ -106,10 +106,17 @@ namespace VMCreate.HyperV.VmCreation
                     vhdxInfo.IsReadOnly = false;
                 }
 
-                bool injected = await _unattendInjector.InjectAsync(mediaPath, cancellationToken);
-                if (!injected)
-                    throw new InvalidOperationException(
-                        "Administrator approval is required to prepare the Windows image (unattend injection). Deployment cancelled.");
+                if (vmCustomizations.SkipUnattend)
+                {
+                    _logger.LogWarning("Skipping unattend.xml injection for VM {VMName} as requested; the first boot will be interactive OOBE and PowerShell Direct post-boot steps may fail.", plan.VmName);
+                }
+                else
+                {
+                    bool injected = await _unattendInjector.InjectAsync(mediaPath, cancellationToken);
+                    if (!injected)
+                        throw new InvalidOperationException(
+                            "Administrator approval is required to prepare the Windows image (unattend injection). Deployment cancelled.");
+                }
             }
 
             await _diskManager.AddExistingHardDrive(plan, mediaPath, cancellationToken);

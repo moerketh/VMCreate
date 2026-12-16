@@ -88,7 +88,7 @@ namespace VMCreate
             return success;
         }
 
-        private static bool IsCurrentProcessElevated()
+        internal static bool IsCurrentProcessElevated()
         {
             using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
             var principal = new System.Security.Principal.WindowsPrincipal(identity);
