@@ -195,6 +195,31 @@ namespace VMCreate.Tests.HyperV.Steps
         }
 
         [TestMethod]
+        public async Task ExecuteAsync_AptInstall_FallsBackToTheParrotDirectMirror()
+        {
+            // Regression: Parrot's redirector sent openvpn's dependencies to an
+            // unreachable mirror. The apt branch installs through
+            // apt_install_fallback, which is defined in the same command.
+            string? firstCommand = null;
+            _shellMock
+                .Setup(s => s.RunCommandAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Callback<string, CancellationToken>((cmd, _) => firstCommand ??= cmd)
+                .ReturnsAsync("OpenVPN plugin present for NetworkManager");
+
+            await _step.ExecuteAsync(
+                _shellMock.Object,
+                new GalleryItem(),
+                new VmCustomizations { InstallOpenVpn = true },
+                _loggerMock.Object,
+                CancellationToken.None);
+
+            Assert.IsNotNull(firstCommand);
+            StringAssert.Contains(firstCommand, "apt_install_fallback() {", "the function must be defined in the command");
+            StringAssert.Contains(firstCommand, "apt_install_fallback openvpn network-manager-openvpn");
+            StringAssert.Contains(firstCommand, "https://mirror.parrot.sh/direct/parrot");
+        }
+
+        [TestMethod]
         public async Task ExecuteAsync_VerifyChecksNetworkManagerPlugin_NotJustTheBinary()
         {
             // Regression: a preinstalled openvpn binary must not mask a failed

@@ -48,10 +48,12 @@ namespace VMCreate
             // No repo-trust changes and no system upgrades are performed:
             // only the requested packages are installed, and if they are
             // unavailable the branch degrades to an owner-visible warning.
-            string installCmd = @"
+            // apt installs go through apt_install_fallback, which retries from
+            // Parrot's direct mirror when the redirector hands out a dead one.
+            string installCmd = ScriptResourceLoader.Load("apt_install_fallback.sh") + @"
                 if command -v apt-get >/dev/null 2>&1; then
                     sudo DEBIAN_FRONTEND=noninteractive apt-get update -y -qq 2>&1 || echo 'WARNING: apt update failed'
-                    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openvpn network-manager-openvpn network-manager-openvpn-gnome 2>&1 || echo 'WARNING: openvpn packages unavailable via apt'
+                    apt_install_fallback openvpn network-manager-openvpn network-manager-openvpn-gnome || echo 'WARNING: openvpn packages unavailable via apt'
                 elif command -v dnf >/dev/null 2>&1; then
                     sudo dnf install -y -q openvpn NetworkManager-openvpn NetworkManager-openvpn-gnome 2>&1 \
                         || sudo dnf install -y -q openvpn NetworkManager-openvpn 2>&1 \
