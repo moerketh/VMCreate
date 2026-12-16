@@ -59,12 +59,18 @@ namespace VMCreate.Tests.GUI
         [TestMethod]
         public void Constructor_UserMemoryAboveMinimum_PreservesUserValue()
         {
+            // The cap depends on the host's RAM (12 GB on a GitHub runner), so
+            // choose a value between the minimum and this host's cap.
+            int userMemory = Math.Min(16384, Create(ElasticSiem()).MaxMemoryMB);
+            if (userMemory <= 8192)
+                Assert.Inconclusive($"This host caps VM memory at {userMemory} MB, not above Elastic SIEM's 8 GB minimum.");
+
             var wizardData = new WizardData { SelectedItem = ElasticSiem() };
-            wizardData.Settings.MemoryInMB = 16384;
+            wizardData.Settings.MemoryInMB = userMemory;
 
             var vm = Create(ElasticSiem(), wizardData);
 
-            Assert.AreEqual(16384, vm.MemoryMB, "user-chosen memory above the minimum is preserved");
+            Assert.AreEqual(userMemory, vm.MemoryMB, "user-chosen memory above the minimum is preserved");
         }
 
         [TestMethod]
