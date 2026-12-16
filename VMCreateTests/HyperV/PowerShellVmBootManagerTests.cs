@@ -20,7 +20,6 @@ namespace VMCreate.Tests.HyperV
         private Dictionary<string, List<KeyValuePair<string, object?>>> _captured = null!;
         private bool _hasHardDrive = true;
         private bool _failSetFirmware;
-        private int _vmGeneration = 2;
 
         private sealed class TestDevice
         {
@@ -48,21 +47,11 @@ namespace VMCreate.Tests.HyperV
         private PowerShellResult ResultFor(string command) => command switch
         {
             "Set-VMFirmware" when _failSetFirmware => new PowerShellResult { HadErrors = true, ErrorSummary = "firmware exploded" },
-            "Get-VM" => new PowerShellResult { Output = VmInfo(_vmGeneration) },
             "Get-VMHardDiskDrive" => new PowerShellResult { Output = _hasHardDrive ? Devices("hdd0") : new Collection<PSObject>() },
             "Get-VMDvdDrive" => new PowerShellResult { Output = DvdDevices(@"D:\media\installer.iso", @"D:\media\cidata.iso") },
             "Get-VMNetworkAdapter" => new PowerShellResult { Output = Devices("nic0") },
             _ => new PowerShellResult(),
         };
-
-        private static Collection<PSObject> VmInfo(int generation)
-        {
-            var collection = new Collection<PSObject>();
-            var pso = new PSObject(new TestDevice($"vm-gen-{generation}"));
-            pso.Properties.Add(new PSNoteProperty("Generation", generation));
-            collection.Add(pso);
-            return collection;
-        }
 
         private static Collection<PSObject> Devices(params string[] ids)
         {
@@ -184,9 +173,6 @@ namespace VMCreate.Tests.HyperV
 
             await _bootManager.SetSecureBoot(plan, "MicrosoftWindows", CancellationToken.None);
 
-            var getVm = _captured["Get-VM"];
-            Assert.AreEqual("SecureBootTestVM", getVm.Single(p => p.Key == "Name").Value);
-
             var firmware = _captured["Set-VMFirmware"];
             Assert.AreEqual("On", firmware.Single(p => p.Key == "EnableSecureBoot").Value,
                 "a plan built with SecureBoot=true must reach the firmware sink as On");
@@ -202,78 +188,6 @@ namespace VMCreate.Tests.HyperV
 
             var firmware = _captured["Set-VMFirmware"];
             Assert.AreEqual("Off", firmware.Single(p => p.Key == "EnableSecureBoot").Value);
-        }
-
-        [TestMethod]
-        public async Task SetSecureBoot_WhenVMIsGeneration1_SkipsSetVMFirmware()
-        {
-            // Secure Boot is a UEFI feature; Generation 1 VMs do not support
-            // Set-VMFirmware at all, so the call must be skipped entirely.
-            _vmGeneration = 1;
-            var plan = VmDeploymentPlan.FromSettings(new VmSettings { VMName = "Gen1Vm" });
-
-            await _bootManager.SetSecureBoot(plan, null, CancellationToken.None);
-
-            Assert.IsTrue(_captured.ContainsKey("Get-VM"), "must query the VM generation");
-            Assert.IsFalse(_captured.ContainsKey("Set-VMFirmware"), "must not invoke Set-VMFirmware on a Gen 1 VM");
-        }
-
-        [TestMethod]
-        public async Task SetFirstBootToHardDrive_WhenVMIsGeneration1_SkipsSetVMFirmware()
-        {
-            // Generation 1 VMs do not support Set-VMFirmware; the default BIOS boot
-            // order is sufficient when a hard disk is attached.
-            _vmGeneration = 1;
-            var plan = VmDeploymentPlan.FromSettings(new VmSettings { VMName = "Gen1Vm" });
-
-            await _bootManager.SetFirstBootToHardDrive(plan, CancellationToken.None);
-
-            Assert.IsTrue(_captured.ContainsKey("Get-VM"), "must query the VM generation");
-            Assert.IsFalse(_captured.ContainsKey("Get-VMHardDiskDrive"), "must not enumerate drives on a Gen 1 VM");
-            Assert.IsFalse(_captured.ContainsKey("Set-VMFirmware"), "must not invoke Set-VMFirmware on a Gen 1 VM");
-        }
-
-        [TestMethod]
-        public async Task SetFirstBootToDvd_WhenVMIsGeneration2_SetsFirstBootDevice()
-        {
-            var plan = VmDeploymentPlan.FromSettings(new VmSettings { VMName = "Gen2Vm" });
-
-            await _bootManager.SetFirstBootToDvd(plan, CancellationToken.None);
-
-            var firmware = _captured["Set-VMFirmware"];
-            Assert.AreEqual("Gen2Vm", firmware.Single(p => p.Key == "VMName").Value);
-            Assert.IsTrue(firmware.Any(p => p.Key == "FirstBootDevice"), "must set FirstBootDevice");
-        }
-
-        [TestMethod]
-        public async Task SetFirstBootToDvd_WhenVMIsGeneration1_SkipsSetVMFirmware()
-        {
-            // Generation 1 VMs do not support Set-VMFirmware; DVD-first boot must
-            // be configured with Set-VMBios if the caller needs explicit ordering.
-            _vmGeneration = 1;
-            var plan = VmDeploymentPlan.FromSettings(new VmSettings { VMName = "Gen1Vm" });
-
-            await _bootManager.SetFirstBootToDvd(plan, CancellationToken.None);
-
-            Assert.IsTrue(_captured.ContainsKey("Get-VM"), "must query the VM generation");
-            Assert.IsFalse(_captured.ContainsKey("Get-VMDvdDrive"), "must not enumerate DVD drives on a Gen 1 VM");
-            Assert.IsFalse(_captured.ContainsKey("Set-VMFirmware"), "must not invoke Set-VMFirmware on a Gen 1 VM");
-        }
-
-        [TestMethod]
-        public async Task SetSecureBoot_WhenGetVMFails_ThrowsClearError()
-        {
-            _executor.Setup(e => e.RunCommandAsync("Get-VM",
-                    It.IsAny<IEnumerable<KeyValuePair<string, object?>>>(),
-                    It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PowerShellResult { HadErrors = true, ErrorSummary = "vm not found" });
-
-            var plan = VmDeploymentPlan.FromSettings(new VmSettings { VMName = "MissingVm" });
-
-            var ex = await Assert.ThrowsAsync<Exception>(
-                () => _bootManager.SetSecureBoot(plan, null, CancellationToken.None));
-            StringAssert.Contains(ex.Message, "Failed to query VM generation");
-            StringAssert.Contains(ex.Message, "vm not found");
         }
     }
 }

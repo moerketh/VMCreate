@@ -114,18 +114,6 @@ namespace VMCreate
 
         public async Task SetFirstBootToDvd(VmDeploymentPlan plan, CancellationToken cancellationToken)
         {
-            // Boot-device ordering via Set-VMFirmware is a Generation 2 cmdlet.
-            // Generation 1 VMs use the VMBios cmdlets, so skip the firmware update
-            // and rely on the default BIOS boot order (or let the caller configure
-            // it explicitly with Set-VMBios if required).
-            if (await IsGeneration1Async(plan, cancellationToken))
-            {
-                _logger.LogInformation(
-                    "Skipping DVD-first boot configuration for Generation 1 VM {VMName}; Set-VMFirmware is not available.",
-                    plan.VmName);
-                return;
-            }
-
             var dvd = await _executor.RunCommandAsync("Get-VMDvdDrive",
                 new System.Collections.Generic.Dictionary<string, object?> { ["VMName"] = plan.VmName },
                 cancellationToken);
@@ -145,17 +133,6 @@ namespace VMCreate
 
         public async Task SetFirstBootToHardDrive(VmDeploymentPlan plan, CancellationToken cancellationToken)
         {
-            // Boot-order configuration is a Generation 2 feature (Set-VMFirmware).
-            // Generation 1 VMs do not support the cmdlet, so skip it. The BIOS
-            // boot order defaults to the first hard disk when one is attached.
-            if (await IsGeneration1Async(plan, cancellationToken))
-            {
-                _logger.LogInformation(
-                    "Skipping boot-order configuration for Generation 1 VM {VMName}; Set-VMFirmware is not available.",
-                    plan.VmName);
-                return;
-            }
-
             var drives = await _executor.RunCommandAsync("Get-VMHardDiskDrive",
                 new System.Collections.Generic.Dictionary<string, object?> { ["VMName"] = plan.VmName },
                 cancellationToken);
@@ -194,18 +171,6 @@ namespace VMCreate
 
         public async Task SetSecureBoot(VmDeploymentPlan plan, string secureBootTemplate, CancellationToken cancellationToken)
         {
-            // Secure Boot is a UEFI/Generation 2 feature. Hyper-V's Set-VMFirmware
-            // cmdlet does not exist for Generation 1 VMs, so calling it there
-            // fails even when the plan requests SecureBoot=false. Query the VM's
-            // actual generation and skip the firmware configuration for Gen 1.
-            if (await IsGeneration1Async(plan, cancellationToken))
-            {
-                _logger.LogInformation(
-                    "Skipping secure boot configuration for Generation 1 VM {VMName}; Secure Boot is a UEFI feature.",
-                    plan.VmName);
-                return;
-            }
-
             var result = await _executor.RunCommandAsync("Set-VMFirmware",
                 new System.Collections.Generic.Dictionary<string, object?>
                 {
@@ -215,22 +180,6 @@ namespace VMCreate
                 }, cancellationToken);
             if (result.HadErrors)
                 throw new Exception($"Failed to set secure boot: {result.ErrorSummary}");
-        }
-
-        /// <summary>
-        /// Queries the VM's Hyper-V generation. Returns <c>true</c> for Generation 1,
-        /// which does not support the Generation 2-only <c>Set-VMFirmware</c> cmdlet.
-        /// </summary>
-        private async Task<bool> IsGeneration1Async(VmDeploymentPlan plan, CancellationToken cancellationToken)
-        {
-            var vmInfo = await _executor.RunCommandAsync("Get-VM",
-                new System.Collections.Generic.Dictionary<string, object?> { ["Name"] = plan.VmName },
-                cancellationToken);
-            if (vmInfo.HadErrors || vmInfo.Output.Count == 0)
-                throw new Exception($"Failed to query VM generation: {vmInfo.ErrorSummary}");
-
-            int generation = System.Convert.ToInt32(vmInfo.Output[0].Properties["Generation"]?.Value ?? 0);
-            return generation == 1;
         }
     }
 }
