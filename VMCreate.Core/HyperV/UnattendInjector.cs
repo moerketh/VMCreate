@@ -26,7 +26,7 @@ namespace VMCreate
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
-        public async Task<bool> InjectAsync(string vhdxPath, CancellationToken cancellationToken)
+        public async Task<bool> InjectAsync(string vhdxPath, UnattendOptions options, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(vhdxPath))
                 throw new ArgumentNullException(nameof(vhdxPath));
@@ -34,13 +34,26 @@ namespace VMCreate
                 throw new FileNotFoundException("VHDX not found", vhdxPath);
 
             // Synchronous Mount-VHD/IO work; run it on the default scheduler.
-            return await Task.Run(() => InjectCore(vhdxPath), cancellationToken);
+            ArgumentNullException.ThrowIfNull(options);
+            return await Task.Run(() => InjectCore(vhdxPath, options), cancellationToken);
         }
 
-        private bool InjectCore(string vhdxPath)
+        /// <summary>
+        /// Fills the account into the unattend template. The values are XML-
+        /// escaped: the template is XML and a password may hold &lt; or &amp;.
+        /// </summary>
+        internal static string RenderUnattend(string template, UnattendOptions options)
+            => template
+                .Replace("{{USERNAME}}", System.Security.SecurityElement.Escape(options.Username))
+                .Replace("{{PASSWORD}}", System.Security.SecurityElement.Escape(options.Password));
+
+        private bool InjectCore(string vhdxPath, UnattendOptions options)
         {
-            string unattendContent = File.ReadAllText(
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Unattend", "unattend.xml"));
+            string unattendContent = RenderUnattend(
+                File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Unattend", "unattend.xml")),
+                options);
+            _logger.LogInformation("Unattend account {Username}; disable Defender: {Defender}; disable Windows Update: {Update}",
+                options.Username, options.DisableDefender, options.DisableWindowsUpdate);
 
             _logger.LogInformation("Injecting unattend.xml into VHDX: {VhdxPath}", vhdxPath);
 
@@ -83,7 +96,7 @@ namespace VMCreate
                         }
 
                         _logger.LogInformation("Found Windows partition at mount {Mount}", partitionMount);
-                        InjectIntoWindowsPartition(partitionMount, windowsDir, unattendContent);
+                        InjectIntoWindowsPartition(partitionMount, windowsDir, unattendContent, options);
                         injected = true;
                         RemovePartitionAccessPath(diskNumber, partitionNumber, partitionMount);
                         break;
@@ -121,7 +134,7 @@ namespace VMCreate
             return true;
         }
 
-        private void InjectIntoWindowsPartition(string partitionMount, string windowsDir, string unattendContent)
+        private void InjectIntoWindowsPartition(string partitionMount, string windowsDir, string unattendContent, UnattendOptions options)
         {
             string pantherDir = Path.Combine(windowsDir, "Panther");
             if (Directory.Exists(pantherDir))
@@ -157,7 +170,8 @@ namespace VMCreate
                 }
             }
 
-            DisableWindowsDefender(partitionMount, windowsDir);
+            if (options.DisableDefender || options.DisableWindowsUpdate)
+                ApplyOfflineChanges(partitionMount, options);
 
             // Panther\Unattend does not exist in a fresh image and System32\Sysprep may
             // not either; File.WriteAllText does not create intermediate directories
@@ -172,13 +186,13 @@ namespace VMCreate
             File.WriteAllText(Path.Combine(windowsDir, "System32", "Sysprep", "Unattend.xml"), unattendContent);
         }
 
-        private void DisableWindowsDefender(string partitionMount, string windowsDir)
+        private void ApplyOfflineChanges(string partitionMount, UnattendOptions options)
         {
             string softwareHive = Path.Combine(partitionMount, "Windows", "System32", "config", "SOFTWARE");
             string systemHive = Path.Combine(partitionMount, "Windows", "System32", "config", "SYSTEM");
             if (!File.Exists(softwareHive))
             {
-                _logger.LogWarning("SOFTWARE hive not found at {Path}; skipping Defender disable", softwareHive);
+                _logger.LogWarning("SOFTWARE hive not found at {Path}; skipping the offline Defender/Windows Update changes", softwareHive);
                 return;
             }
 
@@ -190,8 +204,16 @@ namespace VMCreate
                 _registry.LoadHive(softwareHive, softwareName);
                 try { _registry.LoadHive(systemHive, systemName); } catch { /* optional */ }
 
-                DisableDefenderInSoftwareHive(softwareName);
-                DisableDefenderInSystemHive(systemName);
+                if (options.DisableDefender)
+                {
+                    DisableDefenderInSoftwareHive(softwareName);
+                    DisableServices(systemName, DefenderServices);
+                }
+                if (options.DisableWindowsUpdate)
+                {
+                    DisableWindowsUpdateInSoftwareHive(softwareName);
+                    DisableServices(systemName, WindowsUpdateServices);
+                }
             }
             finally
             {
@@ -212,8 +234,6 @@ namespace VMCreate
                 $"HKLM\\{mountName}\\Policies\\Microsoft\\Windows Defender",
                 $"HKLM\\{mountName}\\Policies\\Microsoft\\Windows Defender\\Real-Time Protection",
                 $"HKLM\\{mountName}\\Policies\\Microsoft\\Windows Defender\\Features",
-                $"HKLM\\{mountName}\\Policies\\Microsoft\\Windows\\WindowsUpdate",
-                $"HKLM\\{mountName}\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU"
             };
 
             foreach (var key in keys)
@@ -240,20 +260,28 @@ namespace VMCreate
             _registry.SetString($"HKLM\\{mountName}\\Microsoft\\Windows\\CurrentVersion\\Explorer", "SmartScreenEnabled", "Off");
             _registry.SetDword($"HKLM\\{mountName}\\Policies\\Microsoft\\Windows\\System", "EnableSmartScreen", 0);
             _registry.SetDword($"HKLM\\{mountName}\\Policies\\Microsoft\\Windows\\System", "ShellSmartScreenLevel", 0);
+        }
+
+        private void DisableWindowsUpdateInSoftwareHive(string mountName)
+        {
+            _registry.AddKey($"HKLM\\{mountName}\\Policies\\Microsoft\\Windows\\WindowsUpdate");
+            _registry.AddKey($"HKLM\\{mountName}\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU");
             _registry.SetDword($"HKLM\\{mountName}\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU", "NoAutoUpdate", 1);
             _registry.SetDword($"HKLM\\{mountName}\\Policies\\Microsoft\\Windows\\WindowsUpdate", "DoNotConnectToWindowsUpdateInternetLocations", 1);
             _registry.SetDword($"HKLM\\{mountName}\\Policies\\Microsoft\\Windows\\WindowsUpdate", "SetAutoDownloadMinor", 0);
         }
 
-        private void DisableDefenderInSystemHive(string mountName)
+        internal static readonly string[] DefenderServices =
         {
-            string[] services = new[]
-            {
-                "WinDefend", "WdBoot", "WdFilter", "WdNisDrv", "WdNisSvc",
-                "WdDevFlt", "WdKern", "WdKrn", "WdKrnProc",
-                "SecurityHealthService", "Sense", "SgrmBroker", "SgrmDeployment",
-                "wuauserv", "WaaSMedicSvc"
-            };
+            "WinDefend", "WdBoot", "WdFilter", "WdNisDrv", "WdNisSvc",
+            "WdDevFlt", "WdKern", "WdKrn", "WdKrnProc",
+            "SecurityHealthService", "Sense", "SgrmBroker", "SgrmDeployment",
+        };
+
+        internal static readonly string[] WindowsUpdateServices = { "wuauserv", "WaaSMedicSvc" };
+
+        private void DisableServices(string mountName, string[] services)
+        {
 
             foreach (var cs in new[] { "ControlSet001", "ControlSet002" })
             {

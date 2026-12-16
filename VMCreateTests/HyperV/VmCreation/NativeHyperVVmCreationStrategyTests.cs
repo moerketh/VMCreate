@@ -62,7 +62,8 @@ namespace VMCreate.Tests.HyperV.VmCreation
                 _unattendInjector.Object,
                 _postBootService.Object,
                 new Mock<ILogger<NativeHyperVVmCreationStrategy>>().Object,
-                Mock.Of<IVmPathService>(s => s.DefaultVmPath == @"C:\Hyper-V"));
+                Mock.Of<IVmPathService>(s => s.DefaultVmPath == @"C:\Hyper-V"),
+                new PostBootStepPlanner(new ICustomizationStep[] { new DisableDefenderStep() }));
 
             var shell = new Mock<IGuestShell>();
             shell.Setup(s => s.WaitForReadyAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
@@ -93,7 +94,7 @@ namespace VMCreate.Tests.HyperV.VmCreation
         public async Task CreateVMAsync_CreatesVmSkeleton_Windows()
         {
             _item.IsWindows = true;
-            _unattendInjector.Setup(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            _unattendInjector.Setup(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<UnattendOptions>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
 
             await ExecuteAsync();
@@ -105,7 +106,7 @@ namespace VMCreate.Tests.HyperV.VmCreation
         public async Task CreateVMAsync_ClearsReadOnlyFlag_Windows()
         {
             _item.IsWindows = true;
-            _unattendInjector.Setup(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            _unattendInjector.Setup(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<UnattendOptions>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             File.SetAttributes(_mediaPath, FileAttributes.ReadOnly);
 
@@ -157,7 +158,7 @@ namespace VMCreate.Tests.HyperV.VmCreation
             // even when the gallery item asks for HvSocket.
             _item.IsWindows = true;
             _plan = _plan with { EnhancedSessionTransportType = "HvSocket" };
-            _unattendInjector.Setup(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            _unattendInjector.Setup(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<UnattendOptions>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(true);
             var calls = new List<string>();
             _configManager.Setup(c => c.SetEnhancedSession(It.IsAny<VmDeploymentPlan>(), It.IsAny<CancellationToken>()))
@@ -188,7 +189,7 @@ namespace VMCreate.Tests.HyperV.VmCreation
         public async Task CreateVMAsync_Throws_WhenUnattendInjectionFails_Windows()
         {
             _item.IsWindows = true;
-            _unattendInjector.Setup(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            _unattendInjector.Setup(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<UnattendOptions>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(false);
 
             bool threw = false;
@@ -205,6 +206,75 @@ namespace VMCreate.Tests.HyperV.VmCreation
         }
 
         [TestMethod]
+        public async Task CreateVMAsync_DisablesDefenderOffline_WhenTheOptionIsTicked_Windows()
+        {
+            _item.IsWindows = true;
+            _customizations.DistributionOptions.Add(new DistributionOptionSelection { Name = "Disable Microsoft Defender", IsEnabled = true });
+            UnattendOptions? captured = null;
+            _unattendInjector.Setup(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<UnattendOptions>(), It.IsAny<CancellationToken>()))
+                .Callback<string, UnattendOptions, CancellationToken>((_, o, _) => captured = o)
+                .ReturnsAsync(true);
+
+            await ExecuteAsync();
+
+            Assert.IsNotNull(captured);
+            Assert.IsTrue(captured.DisableDefender);
+            Assert.IsFalse(captured.DisableWindowsUpdate);
+        }
+
+        [TestMethod]
+        public async Task CreateVMAsync_LeavesDefenderOn_WhenTheOptionIsNotTicked_Windows()
+        {
+            // Defender used to be disabled for every injected image; now only
+            // when a planned step asks for it.
+            _item.IsWindows = true;
+            UnattendOptions? captured = null;
+            _unattendInjector.Setup(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<UnattendOptions>(), It.IsAny<CancellationToken>()))
+                .Callback<string, UnattendOptions, CancellationToken>((_, o, _) => captured = o)
+                .ReturnsAsync(true);
+
+            await ExecuteAsync();
+
+            Assert.IsNotNull(captured);
+            Assert.IsFalse(captured.DisableDefender);
+            Assert.IsFalse(captured.DisableWindowsUpdate);
+        }
+
+        [TestMethod]
+        public async Task CreateVMAsync_ProvisionsTheItemsAccount_AndUsesItForPowerShellDirect_Windows()
+        {
+            _item.IsWindows = true;
+            _item.InitialUsername = "flare";
+            _item.InitialPassword = "flare-pw";
+            UnattendOptions? captured = null;
+            _unattendInjector.Setup(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<UnattendOptions>(), It.IsAny<CancellationToken>()))
+                .Callback<string, UnattendOptions, CancellationToken>((_, o, _) => captured = o)
+                .ReturnsAsync(true);
+
+            await ExecuteAsync();
+
+            Assert.AreEqual("flare", captured?.Username);
+            Assert.AreEqual("flare-pw", captured?.Password);
+            _guestShellFactory.Verify(f => f.CreateForWindows(It.IsAny<string>(), "flare", "flare-pw"), Times.Once);
+        }
+
+        [TestMethod]
+        public async Task CreateVMAsync_FallsBackToTheDefaultAccount_WhenTheItemNamesNone_Windows()
+        {
+            _item.IsWindows = true;
+            UnattendOptions? captured = null;
+            _unattendInjector.Setup(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<UnattendOptions>(), It.IsAny<CancellationToken>()))
+                .Callback<string, UnattendOptions, CancellationToken>((_, o, _) => captured = o)
+                .ReturnsAsync(true);
+
+            await ExecuteAsync();
+
+            Assert.AreEqual(UnattendOptions.DefaultUsername, captured?.Username);
+            _guestShellFactory.Verify(f => f.CreateForWindows(It.IsAny<string>(),
+                UnattendOptions.DefaultUsername, UnattendOptions.DefaultPassword), Times.Once);
+        }
+
+        [TestMethod]
         public async Task CreateVMAsync_SkipsUnattendInjection_WhenSkipUnattendRequested_Windows()
         {
             _item.IsWindows = true;
@@ -212,7 +282,7 @@ namespace VMCreate.Tests.HyperV.VmCreation
 
             await ExecuteAsync();
 
-            _unattendInjector.Verify(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _unattendInjector.Verify(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<UnattendOptions>(), It.IsAny<CancellationToken>()), Times.Never);
             _diskManager.Verify(h => h.AddExistingHardDrive(_plan, _mediaPath, It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -235,7 +305,7 @@ namespace VMCreate.Tests.HyperV.VmCreation
 
             await ExecuteAsync();
 
-            _unattendInjector.Verify(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+            _unattendInjector.Verify(u => u.InjectAsync(It.IsAny<string>(), It.IsAny<UnattendOptions>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [TestMethod]

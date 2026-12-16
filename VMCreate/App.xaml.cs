@@ -73,12 +73,13 @@ namespace VMCreate
 
         private async void App_OnStartup(object sender, StartupEventArgs e)
         {
-            // ── Headless elevated child: --inject-unattend <vhdxPath> ────────
+            // ── Headless elevated child: --inject-unattend <vhdxPath> <options> ─
             // When the GUI spawns itself elevated via ElevatedUnattendInjector,
             // the child runs only the injection logic and exits — no UI is shown.
-            if (e.Args != null && e.Args.Length >= 2 &&
+            if (e.Args != null && e.Args.Length >= 3 &&
                 e.Args[0].Equals("--inject-unattend", StringComparison.OrdinalIgnoreCase))
             {
+                string[] childArgs = e.Args;
                 string vhdxPath = e.Args[1];
                 string injectLogPath = Path.Combine(Path.GetTempPath(), "VMCreate.inject.log");
                 // SECURITY: same plaintext-log discipline as the main path
@@ -107,7 +108,7 @@ namespace VMCreate
                 try
                 {
                     injectLogger.LogInformation("Elevated child: injecting unattend.xml into {VhdxPath}", vhdxPath);
-                    bool ok = await injector.InjectAsync(vhdxPath, CancellationToken.None);
+                    bool ok = await injector.InjectAsync(vhdxPath, UnattendOptions.FromArgument(childArgs[2]), CancellationToken.None);
                     injectLogger.LogInformation("Injection result: {Result}", ok ? "succeeded" : "failed");
                     Environment.ExitCode = ok ? 0 : 1;
                 }

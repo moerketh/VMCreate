@@ -271,11 +271,18 @@ namespace VMCreate.Tests.Unattend
                 "unattend.xml should only contain the oobeSystem pass");
         }
 
+        private static XDocument LoadRenderedForFlare()
+            => XDocument.Parse(UnattendInjector.RenderUnattend(
+                File.ReadAllText(UnattendXmlPath),
+                new UnattendOptions("flare", "flare", DisableDefender: true, DisableWindowsUpdate: true)));
+
         [TestMethod]
         public void UnattendXml_ContainsFlareUser()
         {
-            // Verify the unattend.xml creates the "flare" user with password "flare"
-            var doc = XDocument.Load(UnattendXmlPath);
+            // Rendered for FLARE VM (flare/flare), unattend.xml creates the
+            // "flare" user with password "flare", as before the template took
+            // the account as a parameter.
+            var doc = LoadRenderedForFlare();
             var ns = doc.Root!.GetDefaultNamespace();
 
             var oobeSettings = doc.Root.Elements(ns + "settings")
@@ -303,7 +310,7 @@ namespace VMCreate.Tests.Unattend
         public void UnattendXml_ContainsAdministratorPassword()
         {
             // Verify the Administrator password is set (required for PowerShell Direct)
-            var doc = XDocument.Load(UnattendXmlPath);
+            var doc = LoadRenderedForFlare();
             var ns = doc.Root!.GetDefaultNamespace();
 
             var oobeSettings = doc.Root.Elements(ns + "settings")

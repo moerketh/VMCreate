@@ -33,12 +33,13 @@ namespace VMCreate.CLI
         };
         static async Task<int> Main(string[] args)
         {
-            // ── Headless elevated child: --inject-unattend <vhdxPath> ────────
+            // ── Headless elevated child: --inject-unattend <vhdxPath> <options> ─
             // When ElevatedUnattendInjector spawns this process elevated,
             // handle the injection directly without building the command tree.
-            if (args.Length >= 2 &&
+            if (args.Length >= 3 &&
                 args[0].Equals("--inject-unattend", StringComparison.OrdinalIgnoreCase))
             {
+                string[] childArgs = args;
                 string vhdxPath = args[1];
                 string injectLogPath = Path.Combine(Path.GetTempPath(), "VMCreate.inject.log");
                 // SECURITY: same plaintext-log discipline as the main
@@ -70,7 +71,7 @@ namespace VMCreate.CLI
                 try
                 {
                     injectLogger.LogInformation("Elevated child: injecting unattend.xml into {VhdxPath}", vhdxPath);
-                    bool ok = await injector.InjectAsync(vhdxPath, CancellationToken.None);
+                    bool ok = await injector.InjectAsync(vhdxPath, UnattendOptions.FromArgument(childArgs[2]), CancellationToken.None);
                     injectLogger.LogInformation("Injection result: {Result}", ok ? "succeeded" : "failed");
                     return ok ? 0 : 1;
                 }

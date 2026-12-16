@@ -40,25 +40,25 @@
       <UserAccounts>
         <LocalAccounts>
           <LocalAccount wcm:action="add">
-            <Name>flare</Name>
+            <Name>{{USERNAME}}</Name>
             <Group>Administrators</Group>
             <Password>
-              <Value>flare</Value>
+              <Value>{{PASSWORD}}</Value>
               <PlainText>true</PlainText>
             </Password>
-            <DisplayName>flare</DisplayName>
-            <Description>FLARE VM administrator account</Description>
+            <DisplayName>{{USERNAME}}</DisplayName>
+            <Description>Local administrator account</Description>
           </LocalAccount>
         </LocalAccounts>
         <AdministratorPassword>
-          <Value>flare</Value>
+          <Value>{{PASSWORD}}</Value>
           <PlainText>true</PlainText>
         </AdministratorPassword>
       </UserAccounts>
       <AutoLogon>
-        <Username>flare</Username>
+        <Username>{{USERNAME}}</Username>
         <Password>
-          <Value>flare</Value>
+          <Value>{{PASSWORD}}</Value>
           <PlainText>true</PlainText>
         </Password>
         <Enabled>true</Enabled>

@@ -29,6 +29,7 @@ namespace VMCreate.HyperV.VmCreation
         private readonly IPostBootCustomizationService _postBootService;
         private readonly ILogger<NativeHyperVVmCreationStrategy> _logger;
         private readonly IVmPathService _pathService;
+        private readonly IPostBootStepPlanner _stepPlanner;
 
         public NativeHyperVVmCreationStrategy(
             IVmLifecycleManager lifecycleManager,
@@ -40,7 +41,8 @@ namespace VMCreate.HyperV.VmCreation
             IUnattendInjector unattendInjector,
             IPostBootCustomizationService postBootService,
             ILogger<NativeHyperVVmCreationStrategy> logger,
-            IVmPathService pathService)
+            IVmPathService pathService,
+            IPostBootStepPlanner stepPlanner)
         {
             _lifecycleManager = lifecycleManager ?? throw new ArgumentNullException(nameof(lifecycleManager));
             _diskManager = diskManager ?? throw new ArgumentNullException(nameof(diskManager));
@@ -52,6 +54,7 @@ namespace VMCreate.HyperV.VmCreation
             _postBootService = postBootService ?? throw new ArgumentNullException(nameof(postBootService));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _pathService = pathService ?? throw new ArgumentNullException(nameof(pathService));
+            _stepPlanner = stepPlanner ?? throw new ArgumentNullException(nameof(stepPlanner));
         }
 
         public bool CanHandle(GalleryItem item, DiskImageFormat actualFileType)
@@ -114,7 +117,9 @@ namespace VMCreate.HyperV.VmCreation
                 }
                 else
                 {
-                    bool injected = await _unattendInjector.InjectAsync(mediaPath, cancellationToken);
+                    var unattendOptions = UnattendOptions.For(
+                        item, _stepPlanner.GetPlannedSteps(StepPlatform.Windows, item, vmCustomizations));
+                    bool injected = await _unattendInjector.InjectAsync(mediaPath, unattendOptions, cancellationToken);
                     if (!injected)
                         throw new InvalidOperationException(
                             "Administrator approval is required to prepare the Windows image (unattend injection). Deployment cancelled.");
@@ -188,8 +193,8 @@ namespace VMCreate.HyperV.VmCreation
         {
             var shell = _guestShellFactory.CreateForWindows(
                 ctx.Plan.VmName,
-                ctx.GalleryItem.InitialUsername ?? "flare",
-                ctx.GalleryItem.InitialPassword ?? "flare");
+                ctx.GalleryItem.InitialUsername ?? UnattendOptions.DefaultUsername,
+                ctx.GalleryItem.InitialPassword ?? UnattendOptions.DefaultPassword);
 
             ctx.Progress.Report(CreateVMProgressInfo.ForPhase(VmDeploymentPhase.PostBoot, VmDeploymentSubStep.WaitForSsh));
             await shell.WaitForReadyAsync(ctx.CancellationToken);

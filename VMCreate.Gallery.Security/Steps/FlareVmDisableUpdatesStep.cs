@@ -13,13 +13,17 @@ namespace VMCreate.Gallery
     ///   2. Updates can break installed malware analysis tools
     ///   3. A malware analysis environment should remain stable and unchanged
     /// </summary>
-    public class FlareVmDisableUpdatesStep : IConfigurableCustomizationStep, IDistributionOptionMetadata
+    public class FlareVmDisableUpdatesStep : IConfigurableCustomizationStep, IDistributionOptionMetadata, IOfflineWindowsPreparation
     {
         // ── ICustomizationStep ──────────────────────────────────────────
         public string Name => "Disable Windows Updates";
         public CustomizationPhase Phase => CustomizationPhase.PostBoot;
         public StepPlatform Platform => StepPlatform.Windows;
         public int Order => 40;
+
+        // The update policies and services are also turned off offline, before first boot.
+        public bool DisablesDefenderOffline => false;
+        public bool DisablesWindowsUpdateOffline => true;
 
         public string? ProgressPhaseId => (this as IDistributionOptionMetadata)?.DeployPhaseId;
 

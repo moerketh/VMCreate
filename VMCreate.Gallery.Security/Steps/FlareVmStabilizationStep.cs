@@ -114,8 +114,12 @@ namespace VMCreate.Gallery
         public string DeployIconName => "Hourglass24";
         public string? DeployCompletionInfo => null;
 
+        // Every Windows image provisioned by the unattend answer file goes
+        // through the same OOBE (and the license re-arm reboot at first logon),
+        // so every Windows deploy waits it out, not just FLARE VM.
         public bool IsVisibleFor(GalleryItem? item)
-            => item.HasTag("flare-vm")
+            => item?.IsWindows == true
+               || item.HasTag("flare-vm")
                || string.Equals(item?.Name, "FLARE VM", StringComparison.OrdinalIgnoreCase);
     }
 }

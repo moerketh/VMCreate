@@ -24,7 +24,7 @@ namespace VMCreate
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
-        public async Task<bool> InjectAsync(string vhdxPath, CancellationToken cancellationToken)
+        public async Task<bool> InjectAsync(string vhdxPath, UnattendOptions options, CancellationToken cancellationToken)
         {
             if (!File.Exists(vhdxPath))
             {
@@ -35,7 +35,7 @@ namespace VMCreate
             if (IsCurrentProcessElevated())
             {
                 _logger.LogInformation("Already elevated; performing injection in-process for {VhdxPath}", vhdxPath);
-                return await _injector.InjectAsync(vhdxPath, cancellationToken);
+                return await _injector.InjectAsync(vhdxPath, options, cancellationToken);
             }
 
             _logger.LogInformation("Spawning elevated child to inject unattend.xml into {VhdxPath}", vhdxPath);
@@ -44,7 +44,7 @@ namespace VMCreate
                 FileName = Environment.ProcessPath,
                 UseShellExecute = true,
                 Verb = "runas",
-                Arguments = $"--inject-unattend \"{vhdxPath}\""
+                Arguments = $"--inject-unattend \"{vhdxPath}\" {options.ToArgument()}"
             };
 
             Process? process;
