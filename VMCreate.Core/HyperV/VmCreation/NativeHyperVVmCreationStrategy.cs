@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using VMCreate.MediaHandlers;
 
@@ -119,7 +121,14 @@ namespace VMCreate.HyperV.VmCreation
                 }
             }
 
+            // The boot disk goes first: SetFirstBootToHardDrive boots the
+            // first attached drive.
             await _diskManager.AddExistingHardDrive(plan, mediaPath, cancellationToken);
+            foreach (string dataDisk in FindDataDisks(plan, mediaPath))
+            {
+                _logger.LogInformation("Attaching data disk {DataDisk} to VM {VMName}", Path.GetFileName(dataDisk), plan.VmName);
+                await _diskManager.AddExistingHardDrive(plan, dataDisk, cancellationToken);
+            }
 
             progress.Report(CreateVMProgressInfo.ForPhase(VmDeploymentPhase.CreateVM, VmDeploymentSubStep.SetBootOrder));
             await _bootManager.SetFirstBootToHardDrive(plan, cancellationToken);
@@ -152,6 +161,27 @@ namespace VMCreate.HyperV.VmCreation
                 await RunWindowsPostBootAsync(ctx);
                 ctx.GuestReady = true;
             }
+        }
+
+        /// <summary>
+        /// The other VHDX files of a multi-disk appliance (the GNS3 VM ships a
+        /// boot disk and a data disk). The media handler picks the boot disk
+        /// as <paramref name="mediaPath"/>; the rest were extracted next to it.
+        /// Only the VM's own disk folder (named after the VM, created fresh for
+        /// each deploy) is searched, so unrelated files are never attached.
+        /// </summary>
+        internal static IReadOnlyList<string> FindDataDisks(VmDeploymentPlan plan, string mediaPath)
+        {
+            string? directory = Path.GetDirectoryName(mediaPath);
+            if (string.IsNullOrEmpty(directory)
+                || !string.Equals(Path.GetFileName(directory), plan.VmName, StringComparison.OrdinalIgnoreCase)
+                || !Directory.Exists(directory))
+                return Array.Empty<string>();
+
+            return Directory.EnumerateFiles(directory, "*.vhdx", SearchOption.TopDirectoryOnly)
+                .Where(p => !string.Equals(Path.GetFullPath(p), Path.GetFullPath(mediaPath), StringComparison.OrdinalIgnoreCase))
+                .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
 
         private async Task RunWindowsPostBootAsync(VmCreationContext ctx)

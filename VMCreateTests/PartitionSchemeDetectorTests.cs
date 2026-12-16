@@ -123,6 +123,34 @@ namespace VMCreate.Tests
             Assert.AreEqual("GPT", result);
         }
 
+        [TestMethod]
+        public void HasPartitionTable_Gpt_ReturnsTrue()
+        {
+            string path = BuildDisk(protectiveMbr: true, gptHeader: true,
+                partitionGuids: new[] { EspGuid, LinuxFsGuid });
+
+            Assert.IsTrue(_detector.HasPartitionTable(path));
+        }
+
+        [TestMethod]
+        public void HasPartitionTable_Mbr_ReturnsTrue()
+        {
+            string path = BuildDisk(protectiveMbr: false, gptHeader: false, mbrPartitionType: 0x83);
+
+            Assert.IsTrue(_detector.HasPartitionTable(path));
+        }
+
+        [TestMethod]
+        public async Task HasPartitionTable_BareDataDisk_ReturnsFalse()
+        {
+            // Like the GNS3 VM's LVM data disk: no MBR, no GPT. The scheme
+            // detection defaults that to MBR; this check must not.
+            string path = Path.Combine(_tempDir, "data.vhdx");
+            await File.WriteAllBytesAsync(path, new byte[0xB00000]);
+
+            Assert.IsFalse(_detector.HasPartitionTable(path));
+        }
+
         // ══════════════════════════════════════════════════════════════════
         //  GPT header validation
         // ══════════════════════════════════════════════════════════════════

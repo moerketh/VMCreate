@@ -8,6 +8,14 @@ namespace VMCreate
     public interface IPartitionSchemeDetector
     {
         Task<string> DetectPartitionSchemeAsync(string diskPath);
+
+        /// <summary>
+        /// True when the disk carries an MBR or GPT partition table. Unlike
+        /// <see cref="DetectPartitionSchemeAsync"/>, which defaults to MBR,
+        /// this tells a bootable disk from a bare data disk (an LVM physical
+        /// volume, say) in a multi-disk appliance.
+        /// </summary>
+        bool HasPartitionTable(string diskPath);
     }
 }
 
@@ -46,6 +54,43 @@ namespace VMCreate
         {
             _logger.LogInformation("Detecting partition scheme for disk: {DiskPath}", diskPath);
             return await DetectViaRawScanAsync(diskPath);
+        }
+
+        public bool HasPartitionTable(string diskPath)
+        {
+            try
+            {
+                using var stream = new FileStream(diskPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                byte[] buffer = new byte[SectorSize * 2];
+                for (long offset = ScanStartOffset; offset <= ScanEndOffset; offset += SectorSize)
+                {
+                    stream.Seek(offset, SeekOrigin.Begin);
+                    if (stream.Read(buffer, 0, buffer.Length) < buffer.Length)
+                        return false;
+
+                    // A GPT header behind its (protective) MBR.
+                    if (System.Text.Encoding.ASCII.GetString(buffer, SectorSize, 8) == "EFI PART"
+                        && BitConverter.ToUInt32(buffer, SectorSize + GptRevisionOffset) == GptRevision1_0
+                        && BitConverter.ToUInt64(buffer, SectorSize + GptMyLbaOffset) == 1)
+                        return true;
+
+                    // An MBR with at least one partition entry in use.
+                    if (buffer[0x1FE] == 0x55 && buffer[0x1FF] == 0xAA)
+                    {
+                        for (int i = 0x1BE; i < 0x1FE; i += 16)
+                        {
+                            if (buffer[i + 4] != 0)
+                                return true;
+                        }
+                    }
+                }
+                return false;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not read {DiskPath} to look for a partition table", diskPath);
+                return false;
+            }
         }
 
         private async Task<string> DetectViaRawScanAsync(string diskPath)

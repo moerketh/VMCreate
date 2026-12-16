@@ -33,6 +33,39 @@ namespace VMCreate.Tests
         }
 
         [TestMethod]
+        public void FindDiskFile_MultipleVhdx_PrefersTheDiskWithAPartitionTable()
+        {
+            // GNS3 VM: a 100 GB boot disk and a larger 1 TB LVM data disk with no
+            // partition table. The boot disk must win over the largest file.
+            string boot = Path.Combine(_tempDir, "gns3vm-disk1.vhdx");
+            string data = Path.Combine(_tempDir, "gns3vm-disk2.vhdx");
+            File.WriteAllBytes(boot, new byte[1024]);
+            File.WriteAllBytes(data, new byte[4096]);
+            var partitions = new Mock<IPartitionSchemeDetector>();
+            partitions.Setup(p => p.HasPartitionTable(boot)).Returns(true);
+            partitions.Setup(p => p.HasPartitionTable(data)).Returns(false);
+            var detector = new DiskFileDetector(_mockExtractor.Object,
+                new Mock<ILogger<DiskFileDetector>>().Object, partitions.Object);
+
+            Assert.AreEqual(boot, detector.FindDiskFile(_tempDir));
+        }
+
+        [TestMethod]
+        public void FindDiskFile_MultipleVhdxAllPartitioned_KeepsTheLargest()
+        {
+            string small = Path.Combine(_tempDir, "a.vhdx");
+            string large = Path.Combine(_tempDir, "b.vhdx");
+            File.WriteAllBytes(small, new byte[1024]);
+            File.WriteAllBytes(large, new byte[4096]);
+            var partitions = new Mock<IPartitionSchemeDetector>();
+            partitions.Setup(p => p.HasPartitionTable(It.IsAny<string>())).Returns(true);
+            var detector = new DiskFileDetector(_mockExtractor.Object,
+                new Mock<ILogger<DiskFileDetector>>().Object, partitions.Object);
+
+            Assert.AreEqual(large, detector.FindDiskFile(_tempDir));
+        }
+
+        [TestMethod]
         public void FindDiskFile_VmdkInFlatDirectory_ReturnsVmdk()
         {
             File.WriteAllBytes(Path.Combine(_tempDir, "disk1.vmdk"), new byte[1024]);

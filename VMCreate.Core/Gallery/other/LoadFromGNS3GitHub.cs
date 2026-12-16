@@ -66,7 +66,8 @@ namespace VMCreate.Gallery
                         SecureBoot = "false",
                         EnhancedSessionTransportType = "HvSocket",
                         Version = version,
-                        LastUpdated = publishedAt
+                        LastUpdated = publishedAt,
+                        IsNativeHyperV = true
                     };
 
                     items.Add(galleryItem);

@@ -4,6 +4,7 @@ using Moq;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using VMCreate;
@@ -259,6 +260,54 @@ namespace VMCreate.Tests.HyperV.VmCreation
             _diskManager.Verify(h => h.AddExistingHardDrive(_plan, originalSourceFile, It.IsAny<CancellationToken>()), Times.Never);
 
             try { File.Delete(preparedMediaPath); } catch { }
+        }
+
+        [TestMethod]
+        public async Task CreateVMAsync_MultiDiskAppliance_AttachesBootDiskFirstThenDataDisks()
+        {
+            // GNS3 VM layout: the media handler picked the boot disk and renamed
+            // it; the data disk was extracted next to it in the VM's own folder.
+            string vmDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), _plan.VmName);
+            Directory.CreateDirectory(vmDir);
+            try
+            {
+                string bootDisk = Path.Combine(vmDir, _plan.VmName + ".vhdx");
+                string dataDisk = Path.Combine(vmDir, "gns3vm-disk2.vhdx");
+                File.WriteAllBytes(bootDisk, new byte[0]);
+                File.WriteAllBytes(dataDisk, new byte[0]);
+
+                await _strategy.CreateVMAsync(new VmCreationContext(
+                    _plan, _customizations, bootDisk, _item,
+                    new MediaPreparationResult(bootDisk, 2),
+                    CancellationToken.None, new Progress<CreateVMProgressInfo>()));
+
+                var attached = _diskManager.Invocations
+                    .Where(i => i.Method.Name == nameof(IVmDiskManager.AddExistingHardDrive))
+                    .Select(i => (string)i.Arguments[1])
+                    .ToList();
+                CollectionAssert.AreEqual(new[] { bootDisk, dataDisk }, attached);
+            }
+            finally
+            {
+                Directory.Delete(Path.GetDirectoryName(vmDir)!, true);
+            }
+        }
+
+        [TestMethod]
+        public void FindDataDisks_OutsideTheVmsOwnFolder_AttachesNothing()
+        {
+            // The media path's folder isn't named after the VM (here: %TEMP%),
+            // so other .vhdx files there must never be attached.
+            string stray = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".vhdx");
+            File.WriteAllBytes(stray, new byte[0]);
+            try
+            {
+                Assert.AreEqual(0, NativeHyperVVmCreationStrategy.FindDataDisks(_plan, _mediaPath).Count);
+            }
+            finally
+            {
+                File.Delete(stray);
+            }
         }
 
         private async Task ExecuteAsync()

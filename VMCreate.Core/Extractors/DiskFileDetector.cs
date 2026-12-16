@@ -22,13 +22,19 @@ namespace VMCreate
         private static readonly string[] ArchiveExtensions =
             { ".ova", ".zip", ".7z", ".tar", ".gz", ".xz", ".rar" };
 
+        // Hyper-V disk formats the raw partition-table scan can read.
+        private static readonly string[] RawScannableExtensions = { ".vhdx", ".vhdfixed", ".vhd" };
+
         private readonly IExtractor _extractor;
         private readonly ILogger<DiskFileDetector> _logger;
+        private readonly IPartitionSchemeDetector? _partitionDetector;
 
-        public DiskFileDetector(IExtractor extractor, ILogger<DiskFileDetector> logger)
+        public DiskFileDetector(IExtractor extractor, ILogger<DiskFileDetector> logger,
+            IPartitionSchemeDetector? partitionDetector = null)
         {
             _extractor = extractor ?? throw new ArgumentNullException(nameof(extractor));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _partitionDetector = partitionDetector;
         }
 
         /// <summary>
@@ -175,8 +181,26 @@ namespace VMCreate
                 if (candidates.Count == 0)
                     continue;
 
-                // Prefer the largest file (main disk vs. small manifest files)
-                var best = candidates.OrderByDescending(f => new FileInfo(f).Length).First();
+                // Prefer the largest file (main disk vs. small manifest files).
+                // Multi-disk Hyper-V appliances (the GNS3 VM: a 100 GB boot disk
+                // and a 1 TB LVM data disk) need the boot disk instead, which is
+                // the one with a partition table: the generation is detected
+                // from this file and the native strategy boots it.
+                var ordered = candidates.OrderByDescending(f => new FileInfo(f).Length).ToList();
+                if (ordered.Count > 1 && _partitionDetector != null
+                    && RawScannableExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
+                {
+                    var partitioned = ordered.Where(_partitionDetector.HasPartitionTable).ToList();
+                    if (partitioned.Count > 0 && partitioned.Count < ordered.Count)
+                    {
+                        _logger.LogInformation(
+                            "Multi-disk image: picking {BootDisk}, the largest disk with a partition table; {Others} has none",
+                            Path.GetFileName(partitioned[0]),
+                            string.Join(", ", ordered.Except(partitioned).Select(Path.GetFileName)));
+                        ordered = partitioned;
+                    }
+                }
+                var best = ordered[0];
                 _logger.LogInformation("Auto-detected disk file {DiskFile}", best);
                 return best;
             }
